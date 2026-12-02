@@ -23,8 +23,9 @@ Tugas kelompok mata kuliah **Data Sains dan Analisis**: pengumpulan data, *pre-p
 
 - Sumber: [MTA Subway Hourly Ridership: Beginning 2025](https://data.ny.gov/d/5wq4-mkjj), diambil lewat SODA API.
 - Versi data: `Last-Modified` = `Wed, 25 Nov 2026 15:25:38 GMT`.
-- Periode: 1 Januari 2026 pukul 00.00 sampai 19 November 2026 pukul 23.00 (jam terakhir pada versi tersebut),
-  17.985.166 baris.
+- Periode: 1 Januari 2026 pukul 00.00 sampai 11 November 2026 pukul 23.00, 17.586.768 baris. Versi ini memuat data
+  sampai 19 November 2026, tetapi periodenya dibuat sama dengan analisis versi pertama (versi data 18 November 2026)
+  agar hasil keduanya dapat dibandingkan.
 
 ## Menjalankan *notebook*
 
