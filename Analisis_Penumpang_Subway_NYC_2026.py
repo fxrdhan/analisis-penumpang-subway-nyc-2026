@@ -3,7 +3,7 @@
 #
 # # Analisis Data Penumpang *Subway* New York City per Jam, Januari–November 2026
 #
-# **Tugas Besar UTS — Mata Kuliah Data Sains dan Analisis**
+# Tugas Besar UTS Mata Kuliah Data Sains dan Analisis
 #
 # | Nama | NIM |
 # |---|---|
@@ -11,45 +11,36 @@
 # | Zacky Yusup Hakim | 101032300183 |
 # | Firdaus Arif Ramadhani | 101032300131 |
 #
-# ### Peta Alur *Notebook*
-#
-# | Tahap | Fokus |
-# |---|---|
-# | 1. Pengumpulan & Validasi Server | Mengunduh data resmi MTA lewat SODA API pada versi yang dikunci lalu mencocokkan ringkasan hariannya dengan server. |
-# | 2. Pemeriksaan & Pembersihan Data | Memeriksa aturan kualitas, konsistensi atribut stasiun, serta efek peralihan jam musim panas (DST), lalu memperbaikinya tanpa membuang baris. |
-# | 3. Eksplorasi Data (*EDA*) | Memetakan sebaran penumpang, nilai *outlier*, pola jam/hari/bulan, distribusi *borough* dan kompleks tersibuk, cara bayar, serta korelasi. |
-# | 4. Persiapan *Dataset* Pemodelan | Menyusun tabel jam-stasiun bersih lengkap dengan fitur waktu, target transformasi logaritma, dan *one-hot encoding* *borough* ke format Parquet. |
-#
-# > Seluruh angka dan kesimpulan di *notebook* ini bersandar langsung pada keluaran sel di atasnya atau pada dokumentasi resmi yang ditautkan.
+# *Notebook* ini terdiri atas empat tahap, yaitu pengumpulan data dari API resmi MTA beserta validasinya terhadap server, pemeriksaan dan pembersihan data (*pre-processing*), penelaahan data (*exploratory data analysis*), serta persiapan *dataset* untuk tahap pemodelan. Seluruh angka dan kesimpulan bersandar langsung pada keluaran sel di atasnya atau pada dokumentasi resmi yang ditautkan.
 
 # %% [markdown]
 # ## 1. Pendahuluan
 #
-# Metropolitan Transportation Authority (MTA) mempublikasikan perkiraan jumlah penumpang yang masuk ke setiap kompleks stasiun *subway* New York City untuk setiap jam. Karena data mentahnya sangat besar (hampir 18 juta baris pada periode 2026 ini) dan berpotensi mengalami revisi atau anomali pencatatan, data perlu dikumpulkan secara terukur, diperiksa kelengkapannya terhadap server, lalu dibersihkan sebelum polanya disimpulkan.
+# Metropolitan Transportation Authority (MTA) mengelola jaringan kereta bawah tanah (*subway*) New York City beserta Staten Island Railway dan Roosevelt Island Tramway, lalu menerbitkan perkiraan jumlah penumpang yang masuk ke setiap kompleks stasiun pada setiap jam melalui portal data terbuka Negara Bagian New York. Karena ukuran datanya sangat besar, isinya dapat direvisi setelah terbit, dan sebagian nilainya melanggar definisi kamus datanya sendiri, data perlu dikumpulkan secara terukur, diperiksa kelengkapannya terhadap server, dan dibersihkan sebelum polanya disimpulkan.
 #
-# ### Pertanyaan Penelitian
+# ### Rumusan Masalah
 #
-# 1. **Kelengkapan:** Apakah data yang dikumpulkan lengkap dan sama persis dengan data di server MTA?
-# 2. **Kualitas data:** Masalah kualitas apa saja yang ada pada data mentah, dan bagaimana penanganannya?
-# 3. **Sebaran & *outlier*:** Bagaimana sebaran jumlah penumpang, termasuk kuartil dan nilai *outlier*-nya?
-# 4. **Pola waktu & lokasi:** Pada jam, hari, bulan, dan stasiun mana penumpang paling banyak?
-# 5. **Korelasi:** Bagaimana korelasi antarvariabel numerik pada data?
+# 1. Apakah data yang dikumpulkan lengkap dan sama dengan data di server MTA?
+# 2. Masalah kualitas apa saja yang terdapat pada data dan bagaimana penanganannya?
+# 3. Bagaimana sebaran jumlah penumpang, termasuk kuartil dan *outlier*-nya?
+# 4. Pada jam, hari, bulan, dan stasiun mana penumpang paling banyak?
+# 5. Bagaimana korelasi antarvariabel numerik pada data?
 #
-# ### Istilah Kunci
+# ### Istilah yang Dipakai
 #
-# | Istilah | Penjelasan Singkat |
+# | Istilah | Penjelasan |
 # |---|---|
-# | **Kompleks stasiun** | Satu lokasi pintu masuk stasiun; kompleks besar seperti Times Sq-42 St dilayani beberapa jalur kereta sekaligus. |
-# | ***Borough*** | Lima wilayah kota New York City: Manhattan, Brooklyn, Queens, Bronx, dan Staten Island. |
-# | **OMNY & MetroCard** | Dua sistem pembayaran MTA: **OMNY** (*tap* nirsentuh/*contactless*) dan **MetroCard** (kartu gesek). |
-# | **Kuartil & IQR** | Q1 (25%), Q2/median (50%), dan Q3 (75%) membagi data terurut menjadi empat bagian; jarak `Q3 − Q1` disebut IQR (*interquartile range*). |
-# | ***Outlier* (NIST)** | Menurut [NIST/SEMATECH e-Handbook](https://www.itl.nist.gov/div898/handbook/prc/section1/prc16.htm), nilai di luar `Q1 − 1,5 × IQR` atau `Q3 + 1,5 × IQR` adalah *outlier* ringan, dan di luar `Q1 − 3 × IQR` atau `Q3 + 3 × IQR` adalah *outlier* ekstrem. |
-# | **DST** | *Daylight Saving Time* (jam musim panas): jam dimajukan 1 jam pada bulan Maret dan dimundurkan 1 jam pada bulan November. |
+# | Kompleks stasiun | Satu lokasi pintu masuk stasiun; kompleks besar seperti Times Sq-42 St dilayani beberapa jalur kereta sekaligus. |
+# | *Borough* | Lima wilayah kota New York City, yaitu Manhattan, Brooklyn, Queens, Bronx, dan Staten Island. |
+# | OMNY dan MetroCard | Dua sistem pembayaran MTA; OMNY adalah pembayaran nirsentuh (*contactless*), sedangkan MetroCard adalah kartu yang digesek. |
+# | Kuartil dan IQR | Q1 (25%), Q2 atau median (50%), dan Q3 (75%) membagi data terurut menjadi empat bagian, sedangkan selisih `Q3 − Q1` disebut IQR (*interquartile range*). |
+# | *Outlier* | Menurut [NIST/SEMATECH e-Handbook](https://www.itl.nist.gov/div898/handbook/prc/section1/prc16.htm), nilai di luar `Q1 − 1,5 × IQR` atau `Q3 + 1,5 × IQR` adalah *outlier* ringan, dan nilai di luar `Q1 − 3 × IQR` atau `Q3 + 3 × IQR` adalah *outlier* ekstrem. |
+# | DST | *Daylight Saving Time* (jam musim panas); jam dimajukan satu jam pada bulan Maret dan dimundurkan satu jam pada bulan November. |
 
 # %% [markdown]
 # ## 2. Persiapan
 #
-# Kita memuat pustaka untuk mengolah data (`pandas`, `numpy`), membuat grafik (`matplotlib`), mengambil data dari API (`requests`), serta mengekspor hasil ke Parquet (`pyarrow`), lalu mencetak versinya agar lingkungan eksekusi tercatat jelas.
+# Pustaka yang dipakai adalah `pandas` dan `numpy` untuk mengolah data, `matplotlib` untuk visualisasi, `requests` untuk mengambil data dari API, serta `pyarrow` untuk menyimpan *dataset* hasil dalam format Parquet. Versi masing-masing pustaka dicetak agar lingkungan eksekusi tercatat.
 
 # %%
 import io
@@ -69,7 +60,7 @@ print(f"Python {sys.version.split()[0]} | pandas {pd.__version__} | numpy {np.__
 print(f"matplotlib {matplotlib.__version__} | requests {requests.__version__} | pyarrow {pyarrow.__version__}")
 
 # %% [markdown]
-# Mengatur format tampilan tabel (pemisah ribuan, dua angka desimal, dan teks kolom tidak dipotong) serta ukuran baku grafik `10 × 4` inci dengan garis bantu (*grid*) di belakang elemen grafik (`axes.axisbelow = True`). Khusus matriks korelasi nanti memakai ukuran lebih lebar (`14 × 6`).
+# Angka desimal ditampilkan dengan pemisah ribuan dan dua angka di belakang koma, teks dalam tabel tidak dipotong, dan seluruh grafik memakai ukuran baku `10 × 4` inci dengan garis bantu di belakang elemen grafik (`axes.axisbelow = True`). Matriks korelasi pada bagian akhir memakai ukuran lebih lebar (`14 × 6`).
 
 # %%
 pd.set_option("display.float_format", "{:,.2f}".format)
@@ -92,8 +83,9 @@ plt.rcParams["axes.axisbelow"] = True
 # | Isi | Perkiraan jumlah penumpang (MTA menyebutnya *ridership estimates*) yang masuk dengan *tap* OMNY atau gesek MetroCard, per jam |
 # | Dokumentasi | [*Overview*](https://data.ny.gov/api/views/5wq4-mkjj/files/fecde4fe-54f3-4233-9b4f-b9ff58d0402e?download=true&filename=MTA_SubwayHourlyRidership_Overview.pdf) dan [kamus data](https://data.ny.gov/api/views/5wq4-mkjj/files/3ad6ff48-c4f5-474c-8c5d-2a51173bd554?download=true&filename=MTA_SubwayHourlyRidership_DataDictionary.pdf) |
 #
-# - **Penguncian versi data (`Last-Modified`):** Data diambil dengan *query* SoQL lewat HTTP. Menurut halaman *dataset*, data diperbarui setiap pekan, dan menurut *overview* MTA, data yang sudah terbit dapat direvisi bila ada transaksi yang terlambat masuk. Agar hasil tidak berubah-ubah, *notebook* ini mengunci satu versi data melalui *header* `Last-Modified`, yang menurut [dokumentasi Socrata](https://dev.socrata.com/docs/response-codes) menandai kapan *dataset* di balik jawaban server terakhir diperbarui.
-# - **Periode analisis:** 1 Januari 2026 pukul 00.00 sampai 11 November 2026 pukul 23.00. Versi data ini sudah memuat jam sesudahnya (lihat Bagian 3.2), tetapi periodenya dibuat sama dengan analisis versi pertama (versi data 18 November 2026) agar hasil keduanya dapat dibandingkan.
+# Data diambil melalui SODA API menggunakan *query* SoQL lewat HTTP. Menurut halaman *dataset*, data diperbarui setiap pekan, dan menurut *overview* MTA, data yang sudah terbit dapat direvisi apabila ada transaksi yang terlambat masuk. Agar hasilnya tetap konsisten, *notebook* ini mengunci satu versi data melalui *header* `Last-Modified`, yang menurut [dokumentasi Socrata](https://dev.socrata.com/docs/response-codes) menunjukkan waktu pembaruan terakhir *dataset* di balik jawaban server.
+#
+# Periode analisis mencakup 1 Januari 2026 pukul 00.00 sampai 11 November 2026 pukul 23.00. Versi data ini sebenarnya sudah memuat data hingga 19 November 2026 (lihat Bagian 3.2), tetapi periodenya disamakan dengan analisis versi pertama (versi data 18 November 2026) agar hasil keduanya dapat dibandingkan secara langsung.
 
 # %%
 API = "https://data.ny.gov/resource/5wq4-mkjj.csv"
@@ -102,13 +94,9 @@ START = pd.Timestamp("2026-01-01 00:00")
 END = pd.Timestamp("2026-11-11 23:00")
 
 # %% [markdown]
-# Fungsi bantu `soda()` mengirim satu *query* SoQL dan menjaga konsistensi versi data selama pengunduhan:
+# Fungsi `soda()` mengirim satu *query* SoQL dan mengembalikan hasilnya sebagai tabel `pandas`. Setiap jawaban server diperiksa terlebih dahulu nilai `Last-Modified`-nya agar potongan data tidak tercampur antarversi. Permintaan diulang bila koneksi terputus atau jawaban berasal dari versi yang lebih lama, sedangkan bila server sudah menyajikan versi yang lebih baru, fungsi langsung berhenti (*fail fast*) sambil menampilkan versi baru tersebut. Kolom `station_complex_id` dibaca sebagai `str` karena kamus data menyebut tipenya *alphanumeric* (memuat kode berhuruf seperti `TRAM1`).
 #
-# - **Coba ulang otomatis:** Permintaan diulang jika koneksi terputus atau jika jawaban berasal dari versi yang lebih lama daripada `VERSION`.
-# - **Berhenti cepat (*fail fast*):** Jika server sudah menjawab dengan versi yang lebih baru daripada `VERSION`, `soda()` langsung berhenti sambil menampilkan versi baru tersebut agar potongan data tidak tercampur antarversi.
-# - **Kode stasiun sebagai teks:** `station_complex_id` dibaca sebagai `str` karena kamus data menyebut tipenya *alphanumeric* (ada kode berhuruf seperti `TRAM1`).
-#
-# > **Ingin menjalankan pada versi terbaru?** Salin nilai versi baru dari pesan galat ke `VERSION`, lalu jalankan ulang *notebook*; periode tetap dibatasi oleh `START` dan `END`. Angka yang dihasilkan dapat sedikit berbeda dari keluaran tersimpan di *notebook* ini karena MTA dapat merevisi data yang sudah terbit.
+# Bila ingin menjalankan ulang pada versi server yang lebih baru, salin nilai versi dari pesan galat ke variabel `VERSION` lalu jalankan kembali *notebook*; periode tetap dibatasi oleh `START` dan `END`, namun angka yang dihasilkan dapat berbeda karena MTA merevisi data yang sudah terbit.
 
 # %%
 def soda(params):
@@ -136,13 +124,13 @@ def between(start, end):
 # %% [markdown]
 # ### 3.2 Isi server pada versi data ini
 #
-# Sebelum mengunduh data tahun 2026, kita cek terlebih dahulu jam paling awal, jam paling akhir, dan total seluruh baris yang ada di server pada versi ini.
+# Sebelum mengunduh data tahun 2026, sel berikut memeriksa jam paling awal, jam paling akhir, dan jumlah total baris yang tersedia di server pada versi yang dikunci.
 
 # %%
 soda({"$select": "min(transit_timestamp) AS first_hour, max(transit_timestamp) AS last_hour, count(*) AS rows"})
 
 # %% [markdown]
-# Selanjutnya, kita meminta server menghitung ringkasan harian untuk periode 2026 (jumlah baris serta total `ridership` dan `transfers`). Ringkasan yang dihitung langsung oleh server ini akan menjadi acuan validasi data unduhan di Bagian 5.1.
+# Server kemudian diminta menghitung ringkasan harian untuk periode analisis, berupa jumlah baris serta total `ridership` dan `transfers`. Ringkasan yang dihitung langsung oleh server ini dipakai sebagai acuan validasi kelengkapan pada Bagian 5.1.
 
 # %%
 server_daily = soda({
@@ -156,7 +144,7 @@ print(f"{len(server_daily)} days | {server_daily['rows'].sum():,} rows on the se
 # %% [markdown]
 # ### 3.3 Mengunduh data
 #
-# Agar tiap permintaan tetap ringan dan tidak mudah terputus, data diunduh per minggu (sekitar 350–430 ribu baris per minggu). Empat minggu diunduh paralel memakai `ThreadPoolExecutor`, lalu digabungkan menjadi satu tabel `raw`.
+# Data diunduh per minggu agar ukuran tiap permintaan tetap wajar (sekitar 350 hingga 430 ribu baris per minggu). Empat minggu diunduh secara paralel menggunakan `ThreadPoolExecutor`, lalu seluruh potongannya digabungkan menjadi satu tabel `raw`.
 
 # %%
 def download_week(start):
@@ -181,13 +169,13 @@ print(f"Downloaded {len(raw):,} rows x {raw.shape[1]} columns")
 #
 # ### 4.1 Kolom dan tipe data
 #
-# Memeriksa nama kolom dan tipe data awal hasil pembacaan CSV pada tabel `raw`.
+# Pemeriksaan nama kolom dan tipe data hasil pembacaan awal CSV pada tabel `raw`.
 
 # %%
 raw.dtypes
 
 # %% [markdown]
-# Penjelasan tiap kolom mengacu pada kamus data resmi MTA (kecuali kolom `georeference` yang tidak tercantum di kamus data, sehingga artinya dibaca langsung dari isinya):
+# Arti setiap kolom mengacu pada kamus data resmi MTA, kecuali kolom `georeference` yang tidak tercantum di kamus data sehingga artinya dibaca dari isinya.
 #
 # | Kolom | Arti |
 # |---|---|
@@ -206,13 +194,13 @@ raw.dtypes
 # %% [markdown]
 # ### 4.2 Contoh baris
 #
-# Melihat 5 baris pertama untuk mengenali struktur dan nilai awal pada tabel `raw`.
+# Lima baris pertama tabel `raw` untuk melihat struktur dan contoh nilainya.
 
 # %%
 raw.head()
 
 # %% [markdown]
-# Penting diperhatikan: **satu baris hanya memuat penumpang untuk satu jenis tarif saja**, bukan seluruh penumpang sebuah stasiun dalam satu jam. Sebagai contoh, penumpang yang masuk ke Times Sq-42 St pada 11 November 2026 pukul 08.00 tersebar ke beberapa baris berikut:
+# Satu baris tidak mewakili seluruh penumpang sebuah stasiun dalam satu jam, melainkan hanya satu jenis tarif. Sebagai contoh, penumpang yang masuk ke Times Sq-42 St pada 11 November 2026 pukul 08.00 tersebar ke beberapa baris berikut.
 
 # %%
 is_station = raw["station_complex_id"] == "611"
@@ -226,7 +214,7 @@ print("Riders entering this station complex in this hour:", example["ridership"]
 # %% [markdown]
 # ### 4.3 Cakupan data
 #
-# Meringkas rentang jam, jumlah hari, jumlah kompleks stasiun, dan total entri penumpang yang berhasil diunduh.
+# Ringkasan rentang waktu, jumlah hari, jumlah kompleks stasiun, dan total `ridership` pada data hasil unduhan.
 
 # %%
 print("First hour        :", raw["transit_timestamp"].min())
@@ -236,18 +224,14 @@ print("Station complexes :", raw["station_complex_id"].nunique())
 print(f"Total ridership   : {raw['ridership'].sum():,.0f}")
 
 # %% [markdown]
-# > **Ringkasan Temuan — Bagian 4:**
-# > - **Ukuran & cakupan:** Data hasil unduhan berisi **17.586.768 baris** dan **12 kolom** untuk **315 hari** (1 Januari–11 November 2026) di **428 kompleks stasiun**, dengan total `ridership` **1.156.440.030**.
-# > - **Tipe data:** `ridership` dan `transfers` masih tersimpan sebagai bilangan desimal (`float64`) walaupun menyatakan hitungan orang.
-# > - **Granularitas baris:** Satu baris mewakili satu jenis tarif; misalnya, **10.830** penumpang Times Sq-42 St pada 11 November 2026 pukul 08.00 tersebar di **7 baris**, dengan **10.092** di antaranya memakai `OMNY - Full Fare`.
-# > - **Arti hitungan:** Yang dicatat adalah setiap kali penumpang masuk (*entry*), sehingga orang yang sama terhitung lagi setiap kali memasuki stasiun.
+# Dari pemeriksaan pada Bagian 4, hasil unduhan berisi 17.586.768 baris dan 12 kolom yang mencakup 315 hari (1 Januari sampai 11 November 2026) di 428 kompleks stasiun dengan total `ridership` sebesar 1.156.440.030. Kolom `ridership` dan `transfers` masih terbaca sebagai bilangan desimal (`float64`) meskipun menyatakan jumlah orang. Pada contoh Times Sq-42 St tanggal 11 November 2026 pukul 08.00, sebanyak 10.830 penumpang tersebar dalam 7 baris menurut jenis tarifnya (10.092 di antaranya memakai `OMNY - Full Fare`). Selain itu, `ridership` menghitung setiap kali penumpang masuk (*entry*), bukan jumlah orang yang berbeda.
 
 # %% [markdown]
 # ## 5. Validasi Data dengan *Query*
 #
 # ### 5.1 Kelengkapan dibandingkan dengan server
 #
-# Data hasil unduhan diringkas per hari dengan rumus yang sama seperti *query* server di Bagian 3.2, lalu dicocokkan hari demi hari untuk memastikan tidak ada baris yang hilang atau terpotong saat pengunduhan.
+# Data hasil unduhan diringkas per hari dengan rumus yang sama seperti *query* server pada Bagian 3.2, lalu dicocokkan hari demi hari untuk memastikan tidak ada baris yang hilang atau terpotong selama pengunduhan.
 
 # %%
 local_daily = raw.groupby(raw["transit_timestamp"].dt.normalize()).agg(
@@ -262,11 +246,7 @@ assert check["same"].all() and len(local_daily) == len(check), "Downloaded data 
 # %% [markdown]
 # ### 5.2 Aturan kualitas dengan `DataFrame.query`
 #
-# Setiap aturan ditulis sebagai ekspresi *query* yang memilih baris **pelanggar** (hasil ideal = `0` baris). Kesembilan aturan diturunkan langsung dari dokumentasi MTA:
-#
-# - **Hitungan orang:** `ridership ≥ 1`, `transfers ≥ 0`, `transfers ≤ ridership` (karena transfer merupakan bagian dari penumpang masuk), serta keduanya harus berupa bilangan bulat.
-# - **Format waktu:** `transit_timestamp` harus tepat pada jam penuh (`:00:00`).
-# - **Nilai kategori & kesesuaian tarif:** `payment_method`, `transit_mode`, dan `borough` hanya boleh berisi nilai sah menurut dokumentasi (`Staten Island` diikutkan karena *overview* mencakup Staten Island Railway). Selain itu, bagian awal `fare_class_category` sebelum tanda `' - '` (dalam huruf kecil) harus sama dengan `payment_method`.
+# Setiap aturan ditulis sebagai ekspresi `DataFrame.query` yang memilih baris pelanggarnya, sehingga aturan dinyatakan terpenuhi apabila hasilnya bernilai nol. Kesembilan aturan diturunkan dari dokumentasi resmi MTA. Karena `ridership` dan `transfers` menyatakan jumlah orang, keduanya harus berupa bilangan bulat, `ridership` minimal 1, `transfers` tidak boleh negatif, dan `transfers` tidak boleh melebihi `ridership`. Setiap `transit_timestamp` harus tepat pada jam penuh (`:00:00`). Selain itu, `payment_method`, `transit_mode`, dan `borough` hanya boleh berisi nilai yang disebut dokumentasi (`Staten Island` diikutkan karena *overview* mencakup Staten Island Railway), dan awalan `fare_class_category` sebelum tanda `' - '` harus cocok dengan `payment_method`.
 
 # %%
 RULES = {
@@ -284,7 +264,7 @@ violations = pd.Series({name: len(raw.query(rule)) for name, rule in RULES.items
 violations
 
 # %% [markdown]
-# **Menelusuri transfer negatif:** Aturan di atas mendeteksi 294 baris dengan `transfers < 0`. Kita kelompokkan per kompleks stasiun untuk melihat sebaran nilai dan rentang waktunya:
+# Aturan di atas mendeteksi 294 baris dengan nilai `transfers < 0`. Sel berikut mengelompokkan baris-baris tersebut per kompleks stasiun untuk melihat nilai terendah, jumlahnya, serta rentang waktunya.
 
 # %%
 negative = raw.query("transfers < 0")
@@ -293,7 +273,7 @@ negative.groupby("station_complex").agg(
     first_hour=("transit_timestamp", "min"), last_hour=("transit_timestamp", "max"))
 
 # %% [markdown]
-# **Konsistensi atribut kompleks stasiun:** Atribut tetap stasiun (nama, *borough*, moda, dan koordinat) seharusnya tunggal untuk setiap `station_complex_id`. Kita hitung berapa kode stasiun yang memiliki lebih dari satu nilai:
+# Atribut tetap sebuah kompleks stasiun (nama, *borough*, moda, dan koordinat) seharusnya tunggal untuk setiap `station_complex_id`. Sel berikut menghitung jumlah kode stasiun yang memiliki lebih dari satu nilai pada tiap atribut.
 
 # %%
 station_attributes = raw.groupby("station_complex_id").agg(
@@ -302,14 +282,14 @@ station_attributes = raw.groupby("station_complex_id").agg(
 (station_attributes > 1).sum()
 
 # %% [markdown]
-# **Rincian stasiun bermoda ganda:** Menelusuri isi baris pada satu kode stasiun yang memiliki lebih dari satu nilai `transit_mode`:
+# Rincian baris pada satu kode kompleks stasiun yang memiliki lebih dari satu nilai `transit_mode`.
 
 # %%
 multi_mode = station_attributes.index[station_attributes["modes"] > 1]
 raw[raw["station_complex_id"].isin(multi_mode)].groupby(["station_complex", "transit_mode"]).size()
 
 # %% [markdown]
-# **Redundansi kolom koordinat:** Mengecek apakah kolom `georeference` selalu identik dengan pasangan `latitude` dan `longitude` pada semua lokasi unik:
+# Pemeriksaan apakah isi kolom teks `georeference` selalu identik dengan pasangan `latitude` dan `longitude` pada seluruh lokasi unik.
 
 # %%
 places = raw[["latitude", "longitude", "georeference"]].drop_duplicates()
@@ -317,7 +297,7 @@ expected = "POINT (" + places["longitude"].astype(str) + " " + places["latitude"
 print(f"Unique places: {len(places)} | georeference different from latitude/longitude: {(places['georeference'] != expected).sum()}")
 
 # %% [markdown]
-# **Kelengkapan jam kalender (cek DST musim semi):** Membandingkan daftar seluruh jam kalender pada periode analisis dengan jam yang tercatat di `raw`:
+# Pemeriksaan kelengkapan jam kalender dengan membandingkan seluruh jam pada periode analisis terhadap jam yang tercatat di tabel `raw`.
 
 # %%
 all_hours = pd.date_range(START, END, freq="h")
@@ -326,33 +306,29 @@ print(f"Hours in the period: {len(all_hours):,} | hours without rows: {len(missi
 print(missing_hours.tolist())
 
 # %% [markdown]
-# **Cek jam ganda (DST musim gugur):** Pada Minggu, 1 November 2026, waktu dimundurkan dari pukul 02.00 ke 01.00 sehingga rentang 01.00–01.59 terjadi dua kali. Kita bandingkan total penumpang label `2026-11-01 01:00` dengan jam yang sama sepekan sebelum dan sesudahnya:
+# Pada Minggu, 1 November 2026, jam di New York dimundurkan dari pukul 02.00 ke 01.00 sehingga pukul 01.00–01.59 terjadi dua kali. Sel berikut membandingkan total penumpang pada label `2026-11-01 01:00` dengan jam yang sama sepekan sebelum dan sesudahnya.
 
 # %%
 for hour in ["2026-10-25 01:00", "2026-11-01 01:00", "2026-11-08 01:00"]:
     print(f"{hour}: {raw.loc[raw['transit_timestamp'] == hour, 'ridership'].sum():,.0f} riders")
 
 # %% [markdown]
-# > **Ringkasan Temuan — Bagian 5:**
-# > - **Utuh terhadap server:** Ringkasan harian data unduhan identik dengan ringkasan server pada **315 dari 315 hari** (jumlah baris, total `ridership`, dan total `transfers`).
-# > - **Transfer negatif:** Dari sembilan aturan, hanya satu yang dilanggar—**294 baris** memiliki `transfers < 0`, seluruhnya dari 4 kompleks (Beach 67 St, 14 St/6 Av, Metropolitan Av/Lorimer St, dan Woodhaven Blvd) antara **17 Mei–31 Oktober 2026**, dengan nilai terendah **−30** dan jumlah **−366**.
-# > - **Moda tidak konsisten:** Nama, *borough*, dan koordinat selalu tunggal per kode stasiun; anomali hanya ada pada **St George (SIR)** dengan **2 baris** tercatat `subway` dibanding **44.573 baris** `staten_island_railway`.
-# > - **Koordinat ganda:** Ke-**428** kombinasi unik `latitude`/`longitude` cocok persis dengan `georeference`, sehingga kolom teks tersebut redundan.
-# > - **Waktu & jenis tarif valid:** Seluruh jam tercatat tepat di jam penuh dan awalan setiap `fare_class_category` cocok dengan `payment_method`.
-# > - **Efek DST Maret & November:** Dari **7.560 jam** kalender, hanya **8 Maret 2026 pukul 02.00** yang kosong—sesuai [aturan DST Amerika Serikat](https://www.nist.gov/pml/time-and-frequency-division/popular-links/daylight-saving-time-dst), jam dimajukan langsung dari 02.00 ke 03.00. Sebaliknya pada **1 November 2026**, pukul 01.00–01.59 terjadi dua kali namun hanya tercatat satu label `01.00` berisi **134.690** penumpang (lebih dari empat kali lipat pekan sebelumnya **29.625** dan sesudahnya **28.616**), tanpa keterangan bagaimana kedua jam itu digabungkan.
+# Validasi pada Bagian 5 memperlihatkan bahwa ringkasan harian data unduhan identik dengan server MTA pada seluruh 315 dari 315 hari, baik pada jumlah baris maupun total `ridership` dan `transfers`. Dari sembilan aturan kualitas, hanya satu yang dilanggar, yaitu 294 baris dengan `transfers < 0` yang seluruhnya berasal dari empat kompleks (Beach 67 St, 14 St/6 Av, Metropolitan Av/Lorimer St, dan Woodhaven Blvd) antara 17 Mei sampai 31 Oktober 2026 dengan nilai terendah −30 dan total −366.
+#
+# Pada pemeriksaan atribut stasiun, nama, *borough*, dan koordinat selalu tunggal per kode stasiun; satu-satunya ketidakkonsistenan terdapat pada St George (SIR) yang mencatat 2 baris `subway` dibanding 44.573 baris `staten_island_railway`. Ke-428 pasangan unik `latitude` dan `longitude` cocok seluruhnya dengan `georeference`, sehingga kolom teks tersebut hanya mengulang informasi koordinat. Dari 7.560 jam kalender, hanya 8 Maret 2026 pukul 02.00 yang tidak memiliki baris karena menurut [aturan DST Amerika Serikat](https://www.nist.gov/pml/time-and-frequency-division/popular-links/daylight-saving-time-dst), jam dimajukan langsung dari 02.00 ke 03.00. Sebaliknya, pada 1 November 2026 pukul 01.00 hanya tersedia satu label berisi 134.690 penumpang (jauh di atas 29.625 sepekan sebelumnya dan 28.616 sepekan sesudahnya) tanpa keterangan bagaimana kedua jam itu digabungkan.
 
 # %% [markdown]
 # ## 6. *Pre-processing*
 #
 # ### 6.1 Nilai kosong dan baris ganda
 #
-# Langkah awal pembersihan adalah memastikan tidak ada nilai kosong (`NaN`) pada ke-12 kolom.
+# Pemeriksaan nilai kosong (`NaN`) pada seluruh 12 kolom tabel `raw`.
 
 # %%
 raw.isna().sum()
 
 # %% [markdown]
-# Menurut deskripsi *dataset*, setiap baris mewakili satu kombinasi jam, kompleks stasiun, cara bayar, dan jenis tarif (`KEY`). Kita periksa apakah ada kunci kombinasi yang berulang maupun baris yang identik di seluruh kolom.
+# Menurut deskripsi *dataset*, setiap baris mewakili satu kombinasi unik jam, kompleks stasiun, cara bayar, dan jenis tarif (`KEY`). Sel berikut memeriksa apakah terdapat kunci yang berulang maupun baris yang identik di seluruh kolom.
 
 # %%
 KEY = ["transit_timestamp", "station_complex_id", "payment_method", "fare_class_category"]
@@ -360,22 +336,20 @@ print("Rows with a repeated key :", raw.duplicated(subset=KEY).sum())
 print("Fully identical rows     :", raw.duplicated().sum())
 
 # %% [markdown]
-# Hasil pemeriksaan menunjukkan **0 nilai kosong** dan **0 baris ganda**, sehingga tidak ada baris yang perlu dihapus.
-#
-# **Rencana penanganan temuan Bagian 5:**
+# Data tidak mengandung nilai kosong maupun baris ganda sehingga tidak ada baris yang perlu dihapus. Penanganan difokuskan pada lima temuan validasi dari Bagian 5 sebagai berikut.
 #
 # | Temuan | Kolom | Penanganan | Alasan |
 # |---|---|---|---|
-# | 294 nilai negatif | `transfers` | Diubah menjadi 0 (`clip(lower=0)`) | Menurut kamus data, `transfers` adalah jumlah orang sehingga tidak mungkin negatif; 0 adalah nilai sah terkecil, dan `ridership` pada baris yang sama tetap |
-# | 2 baris St George bermoda `subway` | `transit_mode` | Diganti moda terbanyak kompleks itu, `staten_island_railway` | Nama kompleksnya `St George (SIR)`, dan 44.573 baris lainnya tercatat sebagai Staten Island Railway |
+# | 294 nilai negatif | `transfers` | Diubah menjadi 0 (`clip(lower=0)`) | Menurut kamus data, `transfers` adalah jumlah orang sehingga tidak mungkin negatif; 0 adalah nilai sah terkecil dan `ridership` pada baris yang sama tetap dipertahankan |
+# | 2 baris St George bermoda `subway` | `transit_mode` | Diganti moda terbanyak kompleks itu, `staten_island_railway` | Nama kompleksnya `St George (SIR)` dan 44.573 baris lainnya tercatat sebagai Staten Island Railway |
 # | Hitungan bertipe desimal | `ridership`, `transfers` | Diubah ke bilangan bulat `int32` | Tidak ada nilai pecahan (aturan `non-integer counts` bernilai 0) |
 # | Koordinat tersimpan dua kali | `georeference` | Kolom dihapus | Isinya selalu sama dengan `latitude` dan `longitude` |
-# | Label jam DST | `transit_timestamp` | Ditandai kolom baru `is_dst_transition` dan tidak diikutkan pada analisis per jam | Penumpangnya tercatat, tetapi jam masuk yang sebenarnya tidak dapat dipastikan |
+# | Label jam DST | `transit_timestamp` | Ditandai kolom baru `is_dst_transition` dan tidak diikutkan pada analisis per jam | Penumpangnya tercatat, tetapi jam masuk yang sebenarnya tidak dapat dipastikan dari label |
 
 # %% [markdown]
 # ### 6.2 Membersihkan data
 #
-# `DST_HOURS` memuat kedua jam peralihan DST (8 Maret 02.00 memang tidak punya baris sehingga yang tertandai hanya 1 November 01.00). Untuk moda stasiun, setiap kompleks diseragamkan ke moda yang paling sering muncul (*mode*) pada kompleks tersebut.
+# `DST_HOURS` memuat kedua jam peralihan DST (8 Maret 02.00 tidak memiliki baris sehingga yang tertandai hanya 1 November 01.00). Moda tiap kompleks stasiun diseragamkan ke moda yang paling sering muncul (*mode*) pada kompleks tersebut.
 
 # %%
 DST_HOURS = [pd.Timestamp("2026-03-08 02:00"), pd.Timestamp("2026-11-01 01:00")]
@@ -391,14 +365,14 @@ print(f"Rows flagged is_dst_transition: {clean['is_dst_transition'].sum():,}")
 # %% [markdown]
 # ### 6.3 Validasi ulang
 #
-# Menjalankan ulang kesembilan aturan validasi pada tabel `clean` untuk memastikan seluruh pelanggaran sudah tertangani.
+# Kesembilan aturan kualitas dijalankan kembali pada tabel `clean` untuk memastikan seluruh pelanggaran telah tertangani.
 
 # %%
 violations_after = pd.Series({name: len(clean.query(rule)) for name, rule in RULES.items()}, name="rows")
 pd.DataFrame({"before": violations, "after": violations_after})
 
 # %% [markdown]
-# **Pemeriksaan ulang atribut stasiun:** Memastikan setelah perbaikan St George (SIR), tidak ada lagi `station_complex_id` yang memiliki lebih dari satu nama, *borough*, moda, atau koordinat:
+# Pemeriksaan ulang atribut stasiun untuk memastikan tidak ada lagi `station_complex_id` yang memiliki lebih dari satu nama, *borough*, moda, atau koordinat.
 
 # %%
 attributes_after = clean.groupby("station_complex_id")[
@@ -406,7 +380,7 @@ attributes_after = clean.groupby("station_complex_id")[
 (attributes_after > 1).sum()
 
 # %% [markdown]
-# **Perbandingan sebelum vs sesudah pembersihan:** Memastikan jumlah baris dan total `ridership` tetap sama, serta memverifikasi selisih total `transfers` akibat perubahan 294 nilai negatif menjadi 0:
+# Perbandingan jumlah baris, total `ridership`, dan total `transfers` sebelum dan sesudah pembersihan untuk memverifikasi bahwa hanya nilai transfer negatif yang berubah.
 
 # %%
 summary = pd.DataFrame({
@@ -417,24 +391,20 @@ summary["difference"] = summary["after"] - summary["before"]
 summary
 
 # %% [markdown]
-# **Struktur akhir tabel `clean`:** Memeriksa daftar kolom, tipe data baru, dan penggunaan memori:
+# Struktur akhir tabel `clean`, meliputi daftar kolom, tipe data, dan penggunaan memori.
 
 # %%
 clean.info()
 
 # %% [markdown]
-# > **Ringkasan Temuan — Bagian 6:**
-# > - **Validasi ulang lolos:** Kesembilan aturan kini mencatat **0 pelanggaran**, dan setiap kode stasiun hanya memiliki satu moda.
-# > - **Integritas hitungan:** Jumlah baris tetap **17.586.768** dan total `ridership` tetap **1.156.440.030**; total `transfers` naik **366**, tepat sebesar nilai mutlak transfer negatif yang diubah menjadi 0.
-# > - **Penanda DST:** Sebanyak **1.826 baris** pada label 1 November 2026 pukul 01.00 ditandai `is_dst_transition = True`.
-# > - **Skema bersih:** Tabel `clean` terdiri atas **12 kolom** (`georeference` dihapus, `is_dst_transition` ditambahkan, dan `ridership` serta `transfers` bertipe `int32`).
+# Setelah pembersihan, kesembilan aturan mencatat 0 pelanggaran dan setiap kode stasiun hanya memiliki satu moda. Jumlah baris tetap 17.586.768 dan total `ridership` tetap 1.156.440.030, sedangkan total `transfers` bertambah 366 sesuai nilai mutlak 294 transfer negatif yang diubah menjadi 0. Sebanyak 1.826 baris berlabel 1 November 2026 pukul 01.00 ditandai `is_dst_transition = True`. Tabel `clean` kini terdiri atas 12 kolom dengan `ridership` dan `transfers` bertipe `int32`.
 
 # %% [markdown]
-# ## 7. Eksplorasi Data (*Exploratory Data Analysis*)
+# ## 7. Penelaahan Data (*Exploratory Data Analysis*)
 #
 # ### 7.1 Statistik deskriptif per baris
 #
-# Pada data mentah per jenis tarif, kebanyakan baris bernilai kecil karena satu jam-stasiun terpecah ke beberapa tarif. Fungsi `describe_counts()` menambahkan IQR, modus, dan *skewness* pada `describe()` (*skewness* positif berarti ekor sebaran memanjang ke arah nilai besar).
+# Pada tingkat baris mentah per jenis tarif, sebagian besar angka bernilai kecil karena penumpang dalam satu jam-stasiun terpecah ke beberapa tarif. Fungsi `describe_counts()` menambahkan IQR, modus, dan *skewness* pada keluaran `describe()`, dengan *skewness* positif menandakan ekor sebaran yang memanjang ke arah nilai besar.
 
 # %%
 def describe_counts(frame):
@@ -452,7 +422,7 @@ describe_counts(clean[["ridership", "transfers"]])
 # %% [markdown]
 # ### 7.2 Penumpang per stasiun per jam
 #
-# Semua baris pada jam dan kompleks stasiun yang sama dijumlahkan menjadi tabel `station_hour`, sehingga satu baris mencerminkan seluruh penumpang yang masuk ke satu kompleks dalam satu jam. Baris bertanda `is_dst_transition` dikecualikan agar jam ganda 1 November pukul 01.00 tidak mendistorsi sebaran per jam.
+# Seluruh baris pada jam dan kompleks stasiun yang sama dijumlahkan menjadi tabel `station_hour`, sehingga satu baris mencerminkan total penumpang yang masuk ke satu kompleks dalam satu jam. Baris bertanda `is_dst_transition` tidak diikutkan agar jam ganda 1 November pukul 01.00 tidak mendistorsi sebaran per jam.
 
 # %%
 stations = clean.drop_duplicates("station_complex_id")[
@@ -463,7 +433,7 @@ station_hour = station_hour.merge(stations, on="station_complex_id")
 print(f"{len(station_hour):,} station-hours from {len(stations)} station complexes")
 
 # %% [markdown]
-# **Jam-stasiun yang tidak memiliki baris:** Karena data MTA tidak pernah mencatat baris bernilai nol penumpang, tidak semua kombinasi jam dan kompleks hadir di `station_hour`. Mari hitung berapa banyak kombinasi yang absen:
+# Karena data MTA tidak pernah mencatat baris bernilai nol penumpang, tidak semua kombinasi jam dan kompleks stasiun hadir di `station_hour`. Sel berikut menghitung jumlah kombinasi jam-stasiun yang tidak memiliki baris.
 
 # %%
 hours_in_table = station_hour["transit_timestamp"].nunique()
@@ -473,22 +443,20 @@ print(f"{hours_in_table:,} hours x {len(stations)} station complexes = {possible
 print(f"Station-hours without any row: {absent:,} ({absent / possible:.2%})")
 
 # %% [markdown]
-# **Statistik deskriptif tingkat jam-stasiun:** Ringkasan distribusi `ridership` dan `transfers` setelah digabung per kompleks stasiun per jam:
+# Statistik deskriptif `ridership` dan `transfers` setelah diagregasi ke tingkat jam-stasiun.
 
 # %%
 describe_counts(station_hour[["ridership", "transfers"]])
 
 # %% [markdown]
-# > **Ringkasan Temuan — Bagian 7.1 & 7.2:**
-# > - **Tingkat baris (per tarif):** `ridership` memiliki Q1 = **2**, median **7**, Q3 = **27**, modus **1**, dan rata-rata **65,76**. Median `transfers` = **0** (sedikitnya separuh baris tidak memuat transfer).
-# > - **Tingkat jam-stasiun:** Agregasi (tanpa label jam DST) menghasilkan **3.187.735 baris** dengan Q1 = **40**, median **140**, Q3 = **378** (IQR = **338**), dan maksimum **25.147** penumpang.
-# > - **Jam-stasiun absen:** Dari **3.234.824** kombinasi yang mungkin (`7.558 jam × 428 kompleks`), sebanyak **47.089 jam-stasiun (1,46%)** tidak memiliki baris. Karena dokumentasi tidak menjelaskan apakah itu berarti nol penumpang atau stasiun tutup, statistik jam-stasiun hanya mencakup jam yang tercatat.
-# > - **Ketimpangan (*skewness*):** Bernilai positif tinggi di kedua tingkat (**17,79** per baris dan **7,67** per jam-stasiun), menandakan ekor panjang ke arah nilai besar.
+# Pada tingkat baris per tarif, `ridership` memiliki Q1 sebesar 2, median 7, Q3 sebesar 27, modus 1, dan rata-rata 65,76, sementara median `transfers` bernilai 0 sehingga sedikitnya separuh baris tidak memuat transfer. Setelah digabung ke tingkat jam-stasiun (tanpa label jam DST), diperoleh 3.187.735 baris dengan Q1 sebesar 40, median 140, Q3 sebesar 378 (IQR 338), dan nilai maksimum 25.147 penumpang.
+#
+# Dari 3.234.824 kombinasi yang mungkin (`7.558 jam × 428 kompleks`), sebanyak 47.089 jam-stasiun (1,46%) tidak memiliki baris sama sekali. Karena dokumentasi tidak menjelaskan apakah itu berarti nol penumpang atau stasiun tidak beroperasi, statistik pada tingkat ini hanya mencakup jam-stasiun yang tercatat. Nilai *skewness* positif yang tinggi pada kedua tingkat (17,79 per baris dan 7,67 per jam-stasiun) menunjukkan sebaran yang sangat condong ke kanan.
 
 # %% [markdown]
 # ### 7.3 Analisis *outlier* dengan IQR
 #
-# Menggunakan definisi pagar (*fence*) NIST dari Bagian 1, dua sel berikut menghitung batas kuartil `station_hour["ridership"]` lalu mengelompokkan setiap jam-stasiun menjadi `none`, `mild`, atau `extreme`.
+# Mengacu pada batas (*fence*) NIST dari Bagian 1, dua sel berikut menghitung batas kuartil `station_hour["ridership"]` dan mengelompokkan setiap jam-stasiun ke dalam kategori `none`, `mild`, atau `extreme`.
 
 # %%
 q1, q3 = station_hour["ridership"].quantile([0.25, 0.75])
@@ -508,7 +476,7 @@ counts = station_hour["outlier"].value_counts()
 pd.DataFrame({"station_hours": counts.map("{:,}".format), "share_pct": counts / len(station_hour) * 100})
 
 # %% [markdown]
-# Perbandingan *box plot* pada skala asli dan skala logaritma natural `ln(1 + x)` (`np.log1p`, transformasi yang juga dipakai di Bagian 7.4 dan 8). Titik di luar garis *whisker* adalah nilai di luar `Q1 − 1,5 × IQR` atau `Q3 + 1,5 × IQR` yang dihitung pada skala masing-masing panel.
+# Perbandingan *box plot* pada skala asli dan skala logaritma natural `ln(1 + x)` (`np.log1p`), yaitu transformasi yang juga dipakai pada Bagian 7.4 dan Bagian 8. Titik di luar garis *whisker* merupakan nilai di luar `Q1 − 1,5 × IQR` atau `Q3 + 1,5 × IQR` yang dihitung pada skala masing-masing panel.
 
 # %%
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4))
@@ -520,7 +488,7 @@ plt.tight_layout()
 plt.show()
 
 # %% [markdown]
-# **Kompleks penyumbang *outlier* ekstrem:** Mari lihat 10 kompleks stasiun dengan frekuensi *outlier* ekstrem terbanyak. Kolom `share_of_station_hours_pct` menunjukkan berapa persen dari seluruh jam tercatat kompleks tersebut yang masuk kategori *outlier* ekstrem:
+# Sepuluh kompleks stasiun dengan jumlah jam *outlier* ekstrem terbanyak. Kolom `share_of_station_hours_pct` menyatakan persentase jam tercatat pada kompleks tersebut yang masuk kategori *outlier* ekstrem.
 
 # %%
 extreme = station_hour[station_hour["outlier"] == "extreme"]
@@ -532,13 +500,13 @@ print(f"Share held by the 10 complexes below: {top_extreme['extreme_station_hour
 top_extreme
 
 # %% [markdown]
-# **Nilai puncak di data:** Untuk memastikan angka ekstrem bukan kesalahan pencatatan, berikut 5 jam-stasiun dengan jumlah penumpang tertinggi pada tabel `station_hour`:
+# Lima observasi jam-stasiun dengan jumlah penumpang tertinggi pada tabel `station_hour` untuk memastikan nilai puncak tersebut bukan kesalahan pencatatan.
 
 # %%
 station_hour.nlargest(5, "ridership")[["transit_timestamp", "station_complex", "ridership", "transfers"]]
 
 # %% [markdown]
-# **Sebaran jam terjadinya *outlier* ekstrem:** Melihat jumlah *outlier* ekstrem pada setiap jam sepanjang 24 jam (jam bernilai 0 tetap ditampilkan), diikuti 6 jam dengan porsi terbesar:
+# Sebaran jumlah *outlier* ekstrem menurut jam dalam sehari (jam bernilai nol tetap ditampilkan), diikuti enam jam dengan porsi terbesar.
 
 # %%
 extreme_hours = extreme["transit_timestamp"].dt.hour.value_counts().reindex(range(24), fill_value=0)
@@ -550,16 +518,14 @@ plt.show()
 (extreme_hours.sort_values(ascending=False) / len(extreme) * 100).head(6).rename_axis("hour").to_frame("share_pct")
 
 # %% [markdown]
-# > **Ringkasan Temuan — Bagian 7.3:**
-# > - **Hanya di sisi atas:** Kedua batas bawah bernilai negatif sehingga tidak ada *outlier* bawah. Sebanyak **137.787** jam-stasiun (**4,32%**) tergolong *outlier* ringan (`> 885`) dan **159.667** (**5,01%**) tergolong *outlier* ekstrem (`> 1.392`).
-# > - **Terkumpul di stasiun hub besar:** *Outlier* ekstrem muncul di **169 kompleks**, dengan **31,2%** berasal dari 10 kompleks teratas. Pada **Times Sq-42 St**, **81,56%** dari seluruh jamnya tergolong *outlier* ekstrem—artinya batas IQR global ini terutama menandai ukuran stasiun besar, bukan semata anomali sesaat.
-# > - **Jam & puncak tertinggi:** *Outlier* ekstrem paling sering terjadi pukul **17.00 (11,87%)**, **16.00 (10,74%)**, dan **08.00 (10,36%)**. Kelima jam-stasiun terbesar terjadi di **Grand Central-42 St pukul 17.00**, dengan puncak **25.147** penumpang pada **15 Juli 2026**.
-# > - **Keputusan penanganan:** Pada *box plot* skala `ln(1 + x)` pun titik di luar *whisker* hanya berada di sisi atas. Karena seluruh nilai ini sah dan mencerminkan jam sibuk di stasiun besar, *outlier* **dipertahankan** sebagai data asli; kemiringannya ditangani dengan transformasi logaritma di Bagian 8.
+# Kedua batas bawah IQR bernilai negatif sehingga seluruh *outlier* hanya berada di sisi atas, terdiri atas 137.787 jam-stasiun (4,32%) kategori ringan (di atas 885) dan 159.667 jam-stasiun (5,01%) kategori ekstrem (di atas 1.392). Sebanyak 159.667 jam-stasiun ekstrem tersebut tersebar di 169 kompleks, dengan 31,2% di antaranya berasal dari sepuluh kompleks teratas. Di Times Sq-42 St, sebanyak 81,56% dari seluruh jamnya masuk kategori ekstrem, yang menunjukkan bahwa batas IQR global terutama menandai ukuran stasiun hub besar dan bukan semata anomali sesaat.
+#
+# Menurut jam, *outlier* ekstrem paling sering muncul pada pukul 17.00 (11,87%), 16.00 (10,74%), dan 08.00 (10,36%). Kelima jam-stasiun terbesar seluruhnya tercatat di Grand Central-42 St pukul 17.00, dengan puncak 25.147 penumpang pada 15 Juli 2026. Pada *box plot* skala `ln(1 + x)`, titik di luar *whisker* juga hanya muncul di sisi atas. Karena seluruh angka tersebut sah dan mencerminkan jam sibuk pada stasiun besar, nilai *outlier* dipertahankan sebagai data asli dan kemiringannya ditangani melalui transformasi logaritma pada Bagian 8.
 
 # %% [markdown]
 # ### 7.4 Bentuk sebaran
 #
-# Membandingkan histogram penumpang per jam-stasiun pada skala asli vs setelah transformasi logaritma natural `ln(1 + x)`, lalu menghitung perubahan nilai *skewness*-nya.
+# Perbandingan histogram penumpang per jam-stasiun pada skala asli dan setelah transformasi logaritma natural `ln(1 + x)`, diikuti perbandingan nilai *skewness* keduanya.
 
 # %%
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4))
@@ -576,14 +542,12 @@ print(f"Skewness of riders per station-hour : {station_hour['ridership'].skew():
 print(f"Skewness after log1p transformation : {np.log1p(station_hour['ridership']).skew():.2f}")
 
 # %% [markdown]
-# > **Ringkasan Temuan — Bagian 7.4:**
-# > - **Skala asli:** Sebagian besar jam-stasiun menumpuk di sisi kiri dengan ekor sangat panjang ke kanan (*skewness* **7,67**).
-# > - **Skala `ln(1 + x)`:** Transformasi menurunkan *skewness* menjadi **−0,26** dan menghasilkan sebaran yang mendekati simetris.
+# Pada skala asli, sebagian besar observasi jam-stasiun menumpuk di sisi kiri dengan ekor panjang ke kanan (*skewness* 7,67). Setelah transformasi `ln(1 + x)`, nilai *skewness* turun menjadi −0,26 dan bentuk histogramnya menjadi hampir simetris.
 
 # %% [markdown]
 # ### 7.5 Pola waktu
 #
-# **Profil per jam (hari kerja vs akhir pekan):** Total penumpang seluruh stasiun per jam dirata-ratakan menurut jam hari, tanpa label jam ganda DST 1 November pukul 01.00. Hari kerja berarti Senin–Jumat (termasuk hari libur pada hari tersebut), sedangkan akhir pekan berarti Sabtu–Minggu.
+# Profil penumpang per jam dihitung dari total penumpang seluruh stasiun pada setiap jam, tanpa label jam ganda DST 1 November pukul 01.00. Hari kerja mencakup Senin hingga Jumat (termasuk hari libur pada hari tersebut), sedangkan akhir pekan mencakup Sabtu dan Minggu.
 
 # %%
 hourly = clean[~clean["is_dst_transition"]].groupby("transit_timestamp")["ridership"].sum().to_frame()
@@ -599,7 +563,7 @@ plt.show()
 hour_profile
 
 # %% [markdown]
-# **Pola antarhari dalam seminggu:** Total harian dihitung dari seluruh baris `clean` (termasuk `is_dst_transition`, karena tanggal barisnya tetap benar), lalu dirata-ratakan menurut nama hari agar jumlah kemunculan hari yang berbeda tetap setara:
+# Pola antarhari dalam seminggu dihitung dari total penumpang harian seluruh tabel `clean` (termasuk baris `is_dst_transition`, karena tanggalnya tetap benar), lalu dirata-ratakan menurut nama hari.
 
 # %%
 daily = clean.groupby(clean["transit_timestamp"].dt.normalize())["ridership"].sum()
@@ -615,7 +579,7 @@ by_weekday
 plt.show()
 
 # %% [markdown]
-# **Pola antarbulan:** Berikutnya kita hitung rata-rata penumpang harian per bulan sepanjang 2026. Grafik batang hanya menampilkan 10 bulan penuh (Januari–Oktober) karena November baru berjalan 11 hari:
+# Rata-rata penumpang harian per bulan sepanjang 2026. Grafik batang hanya menampilkan sepuluh bulan penuh (Januari–Oktober) karena November baru mencakup 11 hari.
 
 # %%
 monthly = daily.groupby(daily.index.to_period("M")).agg(days="count", average_riders="mean").rename_axis("month")
@@ -628,7 +592,7 @@ full_months = monthly[monthly["days"] == monthly.index.days_in_month]
 plt.show()
 
 # %% [markdown]
-# **Tren harian sepanjang 2026:** Menampilkan total penumpang harian bersama rata-rata bergerak 7 hari (*7-day rolling average*) untuk melihat pola mingguan dan penurunan tajam:
+# Deret waktu total penumpang harian sepanjang 2026 bersama rata-rata bergerak 7 hari (*7-day rolling average*) untuk mengamati siklus mingguan dan titik-titik penurunan tajam.
 
 # %%
 ax = (daily / 1e6).plot(alpha=0.4, label="daily total", title="Riders per day, all stations", ylabel="million riders")
@@ -637,7 +601,7 @@ ax.legend()
 plt.show()
 
 # %% [markdown]
-# **Hari-hari tersepi:** Grafik tren di atas memperlihatkan beberapa penurunan tajam. Pertama, kita lihat 5 hari dengan total penumpang paling sedikit di seluruh periode:
+# Lima hari dengan total penumpang paling sedikit sepanjang periode analisis.
 
 # %%
 lowest_days = daily.nsmallest(5).to_frame("riders")
@@ -646,7 +610,7 @@ lowest_days["riders"] = lowest_days["riders"].map("{:,}".format)
 lowest_days
 
 # %% [markdown]
-# **Peran hari libur pada hari kerja:** Untuk mengecek penyebab turunnya penumpang di hari kerja, kita saring 10 hari Senin–Jumat tersepi lalu bandingkan dengan kalender hari libur resmi AS:
+# Sepuluh hari Senin–Jumat tersepi disaring dan dicocokkan dengan kalender hari libur federal Amerika Serikat dari Office of Personnel Management (OPM).
 
 # %%
 weekdays = daily[daily.index.dayofweek < 5]
@@ -656,18 +620,16 @@ lowest_weekdays["riders"] = lowest_weekdays["riders"].map("{:,}".format)
 lowest_weekdays
 
 # %% [markdown]
-# > **Ringkasan Temuan — Bagian 7.5:**
-# > - **Puncak hari kerja:** Membentuk dua puncak komuter pada pukul **17.00 (413,52 ribu)** dan **08.00 (381,79 ribu)**, dengan lembah tengah hari pada pukul **11.00 (158,36 ribu)**.
-# > - **Pola akhir pekan:** Tanpa puncak pagi; jumlah penumpang naik perlahan hingga memuncak pukul **16.00 (197,38 ribu)**, dengan kisaran **187–197 ribu** pada pukul 14.00–17.00.
-# > - **Jam dini hari:** Paling sepi pukul **02.00** pada hari kerja (**7,15 ribu**) dan pukul **03.00** pada akhir pekan (**11,06 ribu**). Pukul **00.00** akhir pekan jauh lebih ramai (**52,17 ribu**) dibanding hari kerja (**27,65 ribu**).
-# > - **Hari teramai:** Setiap hari dalam seminggu muncul tepat **45 kali**, sehingga rata-ratanya setara. Selasa–Kamis paling tinggi dan hampir setara (**4,30–4,38 juta/hari**), disusul Jumat (**3,99 juta**), Senin (**3,67 juta**), Sabtu (**2,83 juta**), dan Minggu (**2,20 juta**).
-# > - **Tren bulanan:** Di antara 10 bulan penuh, rata-rata harian terendah terjadi pada **Januari (3,29 juta)** dan tertinggi pada **Oktober (4,02 juta)**, dengan **Agustus (3,42 juta)** lebih rendah daripada Juli dan September.
-# > - **Hari tersepi & hari libur:** Hari tersepi keseluruhan adalah Minggu, **25 Januari 2026 (850.416)**, disusul Senin, **23 Februari (861.364)**—keduanya berdampingan dengan Senin 26 Januari dan Minggu 22 Februari yang juga sepi (penyebabnya tidak tercatat di data). Tujuh dari 10 hari Senin–Jumat tersepi bertepatan dengan hari libur federal menurut [kalender OPM](https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/) (1 Jan, 19 Jan, 16 Feb, 25 Mei, 3 Jul, 7 Sep, dan 12 Okt 2026), sedangkan 3 sisanya (23 Feb, 26 Jan, dan 2 Jan) bukan hari libur federal.
+# Pada hari kerja, jumlah penumpang membentuk dua puncak komuter, yaitu pukul 17.00 (413,52 ribu) dan pukul 08.00 (381,79 ribu), dengan lembah tengah hari pukul 11.00 (158,36 ribu). Akhir pekan tidak memiliki puncak pagi; volume naik perlahan hingga mencapai puncak pukul 16.00 (197,38 ribu) dengan kisaran 187–197 ribu pada pukul 14.00–17.00. Jam paling sepi terjadi pukul 02.00 pada hari kerja (7,15 ribu) dan pukul 03.00 pada akhir pekan (11,06 ribu), sedangkan pukul 00.00 akhir pekan lebih ramai (52,17 ribu) daripada hari kerja (27,65 ribu).
+#
+# Setiap hari dalam seminggu muncul tepat 45 kali sepanjang 315 hari. Selasa, Rabu, dan Kamis mencatat rata-rata tertinggi dan hampir setara (4,30 sampai 4,38 juta per hari), disusul Jumat (3,99 juta), Senin (3,67 juta), Sabtu (2,83 juta), dan Minggu (2,20 juta). Di antara sepuluh bulan penuh, rata-rata harian terendah terjadi pada Januari (3,29 juta) dan tertinggi pada Oktober (4,02 juta), dengan penurunan pada Agustus (3,42 juta) dibanding Juli dan September.
+#
+# Hari tersepi keseluruhan tercatat pada Minggu, 25 Januari 2026 (850.416 penumpang), disusul Senin, 23 Februari 2026 (861.364 penumpang), berdampingan dengan 26 Januari dan 22 Februari yang juga sepi; penyebab rendahnya volume pada tanggal-tanggal tersebut tidak tercatat di dalam data. Tujuh dari sepuluh hari Senin–Jumat tersepi bertepatan dengan hari libur federal menurut [kalender OPM](https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/) (1 Jan, 19 Jan, 16 Feb, 25 Mei, 3 Jul, 7 Sep, dan 12 Okt 2026), sedangkan tiga sisanya (23 Feb, 26 Jan, dan 2 Jan) bukan hari libur federal.
 
 # %% [markdown]
 # ### 7.6 *Borough* dan kompleks stasiun
 #
-# **Komposisi moda:** *Dataset* ini tidak hanya berisi kereta bawah tanah (*subway*). Sebelum membandingkan wilayah dan stasiun, mari periksa pembagian 428 kompleks menurut `transit_mode` beserta rincian kompleks non-*subway*:
+# Karena *dataset* ini tidak hanya memuat kereta bawah tanah (*subway*), sel berikut memeriksa pembagian 428 kompleks menurut `transit_mode` beserta daftar kompleks non-*subway*.
 
 # %%
 stations["transit_mode"].value_counts()
@@ -676,7 +638,7 @@ stations["transit_mode"].value_counts()
 stations.loc[stations["transit_mode"] != "subway", ["station_complex_id", "station_complex", "transit_mode", "borough"]]
 
 # %% [markdown]
-# **Distribusi menurut *borough*:** Total penumpang per *borough* dan per stasiun dihitung dari seluruh tabel `clean` (termasuk `is_dst_transition`, karena tanggal dan stasiunnya tetap benar), lalu dibagi 315 hari untuk memperoleh rata-rata harian:
+# Distribusi total penumpang dan rata-rata harian per stasiun menurut *borough*, dihitung dari seluruh tabel `clean` (termasuk `is_dst_transition` karena tanggal dan stasiunnya tetap benar) lalu dibagi 315 hari, diikuti visualisasi perbandingannya.
 
 # %%
 boroughs = clean.groupby("borough").agg(stations=("station_complex_id", "nunique"), riders=("ridership", "sum"))
@@ -704,7 +666,7 @@ plt.tight_layout()
 plt.show()
 
 # %% [markdown]
-# **Kompleks stasiun tersibuk:** Grafik dan tabel 10 kompleks dengan rata-rata penumpang harian tertinggi, beserta porsi penumpang yang terkumpul di 10 dan 50 kompleks teratas:
+# Sepuluh kompleks stasiun dengan rata-rata penumpang harian tertinggi, beserta porsi penumpang yang terkumpul pada 10 dan 50 kompleks teratas.
 
 # %%
 per_station = clean.groupby(["station_complex", "borough"])["ridership"].sum() / len(daily)
@@ -723,16 +685,14 @@ print(f"Top 10 complexes : {per_station.head(10).sum() / per_station.sum():.1%} 
 print(f"Top 50 complexes : {per_station.head(50).sum() / per_station.sum():.1%} of all riders")
 
 # %% [markdown]
-# > **Ringkasan Temuan — Bagian 7.6:**
-# > - **Tiga moda dalam 428 kompleks:** Terdiri atas **424** kompleks *subway*, **2** kompleks Staten Island Railway (`St George (SIR)` dan `Tompkinsville (SIR)` sebagai satu-satunya kompleks di Staten Island), dan **2** kompleks Roosevelt Island Tramway (tercatat di Manhattan).
-# > - **Dominasi Manhattan:** Dengan **123** dari 428 kompleks, Manhattan menyumbang **56,13%** total penumpang. Rata-rata satu kompleks di Manhattan dimasuki **16.754** penumpang/hari, sekitar **4,6 kali** kompleks di Bronx (**3.613**).
-# > - **Wilayah lain:** Brooklyn memiliki kompleks terbanyak (**156**, porsi **22,40%**), sementara Staten Island hanya **0,17%**.
-# > - **Konsentrasi stasiun hub:** **Times Sq-42 St (134.629/hari)** dan **Grand Central-42 St (103.670/hari)** jauh melampaui kompleks lain. Delapan dari 10 kompleks teratas berada di Manhattan dan dua di Queens (*34 St-Penn Station* terhitung sebagai dua kompleks terpisah: jalur A,C,E dan 1,2,3). Sepuluh kompleks teratas menyumbang **18,5%** penumpang, dan 50 kompleks teratas **45,4%**.
+# Ke-428 kompleks terdiri atas 424 kompleks *subway*, 2 kompleks Staten Island Railway (`St George (SIR)` dan `Tompkinsville (SIR)` sebagai satu-satunya kompleks di Staten Island), dan 2 kompleks Roosevelt Island Tramway (tercatat di Manhattan). Penumpang sangat terpusat di Manhattan: dengan 123 kompleks, wilayah ini menyumbang 56,13% seluruh penumpang, dengan rata-rata 16.754 penumpang per stasiun per hari atau sekitar 4,6 kali kepadatan Bronx (3.613). Brooklyn memiliki kompleks terbanyak (156 kompleks, porsi 22,40%), Queens mencatat kepadatan per stasiun lebih tinggi daripada Brooklyn (6.790 dibanding 5.270), dan Staten Island menyumbang 0,17%.
+#
+# Pada tingkat kompleks, Times Sq-42 St (134.629 penumpang per hari) dan Grand Central-42 St (103.670) jauh melampaui stasiun lainnya. Delapan dari sepuluh kompleks teratas berada di Manhattan dan dua berada di Queens, dengan *34 St-Penn Station* terhitung sebagai dua kompleks terpisah (jalur A,C,E dan 1,2,3). Sepuluh kompleks teratas menyerap 18,5% seluruh penumpang, sedangkan 50 kompleks teratas menyerap 45,4%.
 
 # %% [markdown]
 # ### 7.7 Cara bayar
 #
-# Melihat tren bulanan pangsa OMNY dibanding MetroCard serta rincian porsi ke-12 jenis tarif (`fare_class_category`). Seluruh persentase dihitung dari jumlah penumpang (`ridership`), bukan jumlah baris.
+# Tren bulanan pangsa OMNY dibanding MetroCard serta rincian porsi kedua belas jenis tarif (`fare_class_category`), diikuti visualisasinya. Seluruh persentase dihitung dari jumlah penumpang (`ridership`), bukan jumlah baris.
 
 # %%
 month = clean["transit_timestamp"].dt.to_period("M")
@@ -769,17 +729,12 @@ plt.tight_layout()
 plt.show()
 
 # %% [markdown]
-# > **Ringkasan Temuan — Bagian 7.7:**
-# > - **Dominasi OMNY:** OMNY sudah menguasai **97,31%** penumpang pada Januari 2026 dan terus meningkat setiap bulan hingga **99,76%** pada November (1–11 November).
-# > - **Jenis tarif:** `OMNY - Full Fare` mencakup **81,29%** seluruh penumpang, sedangkan setiap kategori tarif MetroCard masing-masing berada di bawah **1%**.
+# OMNY sudah mendominasi sejak awal tahun, dengan pangsa 97,31% pada Januari 2026 yang terus meningkat setiap bulan hingga mencapai 99,76% pada November (periode 1–11 November). Menurut jenis tarif, `OMNY - Full Fare` mencakup 81,29% seluruh penumpang, sedangkan masing-masing dari tujuh kategori tarif MetroCard berada di bawah 1% (gabungannya 1,10%).
 
 # %% [markdown]
 # ### 7.8 Korelasi
 #
-# Menghitung matriks korelasi pada tabel `station_hour` untuk tujuh variabel numerik (`ridership`, `transfers`, `latitude`, `longitude`, `hour`, `day_of_week` dengan Senin = 0, dan `month`) dengan dua ukuran bernilai −1 sampai 1:
-#
-# - **Pearson:** Mengukur kekuatan hubungan linear.
-# - **Spearman:** Mengukur hubungan monoton berdasarkan peringkat, sehingga lebih tahan terhadap nilai ekstrem.
+# Matriks korelasi dihitung pada tabel `station_hour` untuk tujuh variabel numerik (`ridership`, `transfers`, `latitude`, `longitude`, `hour`, `day_of_week` dengan Senin = 0, dan `month`). Koefisien Pearson mengukur hubungan linear, sedangkan koefisien Spearman mengukur hubungan monoton berdasarkan peringkat sehingga lebih tahan terhadap nilai ekstrem.
 
 # %%
 variables = station_hour[["ridership", "transfers", "latitude", "longitude"]].copy()
@@ -809,7 +764,7 @@ plt.show()
 pd.DataFrame({"pearson": pearson["ridership"], "spearman": spearman["ridership"]}).drop("ridership")
 
 # %% [markdown]
-# **Diagram pencar `ridership` vs `transfers`:** Karena pasangan ini memiliki korelasi tertinggi sekaligus selisih paling lebar antara Pearson (0,35) dan Spearman (0,73), kita plot **20.000 baris acak** (`random_state=0`) agar sebarannya terbaca jelas (angka korelasi di atas tetap dihitung dari seluruh baris):
+# Diagram pencar `ridership` dan `transfers` digambar menggunakan 20.000 baris acak (`random_state=0`) agar sebarannya terbaca jelas; koefisien korelasi pada matriks di atas tetap dihitung dari seluruh baris.
 
 # %%
 sample = station_hour.sample(20_000, random_state=0)
@@ -818,26 +773,18 @@ sample.plot(kind="scatter", x="ridership", y="transfers", s=4, alpha=0.3,
 plt.show()
 
 # %% [markdown]
-# > **Ringkasan Temuan — Bagian 7.8:**
-# > - **Korelasi terkuat (`transfers`):** Pearson **0,35** dan Spearman **0,73**. Sebagian hubungan ini bersifat definisi karena `transfers` adalah bagian dari `ridership` (Bagian 4.1). Selisih besar antara keduanya sejalan dengan banyaknya nilai ekstrem (Bagian 7.3) yang lebih menekan Pearson daripada Spearman; diagram pencar juga menunjukkan transfer umumnya naik bersama penumpang dengan sebaran yang lebar.
-# > - **Pola non-monotonik (`hour` & `day_of_week`):** `hour` hanya berkorelasi lemah (**0,14** Pearson; **0,30** Spearman) karena polanya memiliki dua puncak (pagi dan sore), bukan naik atau turun searah. Hal serupa terjadi pada `day_of_week` (**−0,07** / **−0,09**), karena rata-rata harian naik dari Senin ke Selasa–Kamis lalu turun hingga Minggu.
-# > - **Variabel lain sangat lemah (|r| ≤ 0,24):** `longitude` (**−0,19** / **−0,24**), `latitude` (**0,05** / **0,13**), dan `month` (**0,01** / **0,02**).
+# Korelasi terkuat dengan `ridership` adalah `transfers`, sebesar 0,35 menurut Pearson dan 0,73 menurut Spearman. Sebagian hubungan ini bersifat definisi karena `transfers` merupakan bagian dari `ridership` (Bagian 4.1). Selisih besar antara Pearson dan Spearman sejalan dengan banyaknya nilai ekstrem (Bagian 7.3) yang lebih menekan Pearson, dan diagram pencar memperlihatkan jumlah transfer umumnya naik bersama penumpang dengan sebaran yang lebar.
+#
+# Sebaliknya, `hour` hanya berkorelasi lemah (0,14 Pearson dan 0,30 Spearman) karena kurva jam memiliki dua puncak sehingga tidak naik atau turun searah. Hal serupa berlaku pada `day_of_week` (−0,07 dan −0,09) karena rata-rata harian naik dari Senin ke Selasa–Kamis lalu turun hingga Minggu. Variabel lainnya berkorelasi sangat lemah terhadap `ridership` (`|r| ≤ 0,24`), yaitu `longitude` (−0,19 / −0,24), `latitude` (0,05 / 0,13), dan `month` (0,01 / 0,02).
 
 # %% [markdown]
 # ## 8. Persiapan Data untuk Pemodelan
 #
-# Tabel `station_hour` (yang sudah bebas dari label jam DST di Bagian 7.2) disiapkan menjadi *dataset* siap model dengan satu baris per jam-stasiun yang tercatat.
+# Tabel `station_hour` (yang sudah bebas dari label jam DST pada Bagian 7.2) disiapkan menjadi *dataset* pemodelan berisi satu baris per jam-stasiun yang tercatat.
 #
-# **Yang disiapkan:**
-# 1. **Fitur waktu:** `hour`, `day_of_week`, `is_weekend`, dan `month` diturunkan dari `transit_timestamp` karena pola penumpang sangat bergantung pada jam, hari, dan bulan (Bagian 7.5).
-# 2. **Target logaritmik:** `log_ridership = ln(1 + ridership)` ditambahkan sebagai target bersebaran mendekati simetris (Bagian 7.4).
-# 3. ***One-hot encoding* `borough`:** Diubah menjadi kolom biner agar bisa dibaca model numerik, dengan spasi pada `Staten Island` diganti garis bawah (`borough_Staten_Island`).
-# 4. **Identitas stasiun:** `station_complex_id` disimpan sebagai tipe `category`; pilihan pengodeannya untuk 428 stasiun ditentukan pada tahap pemodelan sesuai algoritma yang dipakai.
+# Fitur waktu (`hour`, `day_of_week`, `is_weekend`, dan `month`) diturunkan dari `transit_timestamp` karena Bagian 7.5 menunjukkan pola penumpang sangat bergantung pada jam, hari, dan bulan. Kolom target `log_ridership = ln(1 + ridership)` ditambahkan agar sebarannya hampir simetris (Bagian 7.4). Kolom `borough` diubah menjadi kolom biner melalui *one-hot encoding* agar dapat dibaca model numerik, dengan spasi pada `Staten Island` diganti garis bawah (`borough_Staten_Island`), sedangkan `station_complex_id` disimpan sebagai tipe `category` sehingga cara pengodean ke-428 stasiun dapat ditentukan sesuai algoritma pemodelan nanti.
 #
-# **Yang sengaja tidak dilakukan di tahap ini:**
-# - **`transfers` dikeluarkan:** Karena merupakan bagian dari `ridership`, memakainya sebagai fitur akan menyebabkan kebocoran target (*data leakage*).
-# - ***Outlier* dipertahankan:** Nilai besar mencerminkan stasiun sibuk yang sah (Bagian 7.3).
-# - **Normalisasi skala ditunda:** Kebutuhannya bergantung pada jenis model yang akan dipilih nanti.
+# Kolom `transfers` sengaja tidak diikutkan karena merupakan bagian dari `ridership`; memakainya sebagai fitur akan menyebabkan kebocoran target (*data leakage*). Nilai *outlier* tetap dipertahankan karena mencerminkan aktivitas stasiun sibuk yang sah (Bagian 7.3), dan normalisasi skala ditunda karena kebutuhannya bergantung pada jenis model yang dipilih.
 
 # %%
 prepared = station_hour[["transit_timestamp", "station_complex_id", "borough", "ridership"]].copy()
@@ -856,9 +803,7 @@ print(f"Rows: {len(prepared):,} | columns: {prepared.shape[1]} | missing values:
 prepared.dtypes
 
 # %% [markdown]
-# Menyimpan *dataset* bersih ke berkas Parquet menggunakan `pyarrow`.
-#
-# > **Catatan Colab:** Berkas `mta_subway_station_hour_2026.parquet` tersimpan di disk sementara *runtime* (panel **Files**) dan akan hilang saat *runtime* berakhir. Unduh berkasnya terlebih dahulu jika hendak dipakai di luar sesi ini.
+# *Dataset* hasil persiapan disimpan ke berkas Parquet menggunakan `pyarrow`. Di Google Colab, berkas `mta_subway_station_hour_2026.parquet` berada di folder kerja sementara *runtime* (panel **Files**) dan akan hilang saat sesi berakhir, sehingga perlu diunduh terlebih dahulu jika akan dipakai di luar sesi ini.
 
 # %%
 prepared.to_parquet("mta_subway_station_hour_2026.parquet", index=False)
@@ -867,16 +812,16 @@ print(f"Saved mta_subway_station_hour_2026.parquet ({len(prepared):,} rows)")
 # %% [markdown]
 # ## 9. Kesimpulan
 #
-# Menjawab kelima pertanyaan penelitian dari Bagian 1:
+# Berdasarkan seluruh tahapan di atas, kelima rumusan masalah dari Bagian 1 dapat dijawab sebagai berikut.
 #
-# 1. **Kelengkapan data:** Data 2026 yang diunduh (**17.586.768 baris**, 1 Januari–11 November 2026) sama persis dengan ringkasan server MTA pada seluruh **315 hari**.
-# 2. **Kualitas & penanganan:** Ditemukan **294** nilai `transfers` negatif, **2** baris St George bermoda keliru, kolom `georeference` duplikat, tipe `float64` untuk hitungan, dan label jam ganda DST. Semuanya ditangani tanpa membuang baris, validasi ulang mencatat **0 pelanggaran**, dan label DST dikeluarkan dari analisis per jam.
-# 3. **Sebaran & *outlier*:** Pada tingkat jam-stasiun (tanpa **47.089** jam-stasiun yang tidak memiliki baris), penumpang memiliki **Q1 = 40**, **median = 140**, **Q3 = 378**, dan *skewness* **7,67**. Sekitar **9,3%** berada di atas pagar IQR karena aktivitas normal stasiun besar pada jam sibuk sehingga dipertahankan, dan transformasi `ln(1 + x)` menurunkan *skewness* menjadi **−0,26**.
-# 4. **Waktu & lokasi teramai:** Hari kerja memuncak pukul **08.00** dan **17.00**, akhir pekan pukul **16.00**; Selasa–Kamis adalah hari teramai dan **Oktober** bulan lengkap teramai. **Manhattan** menyumbang **56,13%** penumpang dengan **Times Sq-42 St** sebagai kompleks tersibuk (**134.629/hari**).
-# 5. **Korelasi:** Hanya `transfers` yang berkorelasi cukup kuat dengan `ridership` (Spearman **0,73**), sedangkan pengaruh `hour` dan `day_of_week` tidak tercermin pada koefisien korelasi karena bentuknya tidak searah.
+# 1. Data 2026 yang diunduh (17.586.768 baris, periode 1 Januari–11 November 2026) terbukti lengkap dan identik dengan ringkasan server MTA pada seluruh 315 hari, dengan penguncian versi melalui *header* `Last-Modified`.
+# 2. Masalah kualitas yang ditemukan meliputi 294 nilai `transfers` negatif, 2 baris St George bermoda keliru, kolom `georeference` yang duplikat, tipe `float64` untuk hitungan orang, dan label jam ganda DST. Seluruhnya ditangani tanpa membuang baris, validasi ulang mencatat 0 pelanggaran, dan label jam DST dikecualikan dari analisis per jam.
+# 3. Pada tingkat jam-stasiun (tanpa 47.089 jam-stasiun yang tidak memiliki baris), jumlah penumpang memiliki Q1 sebesar 40, median 140, Q3 sebesar 378, dan *skewness* 7,67. Sekitar 9,3% observasi berada di atas batas IQR karena aktivitas normal stasiun besar pada jam sibuk sehingga tetap dipertahankan, sementara transformasi `ln(1 + x)` menurunkan *skewness* menjadi −0,26.
+# 4. Penumpang paling banyak masuk pukul 08.00 dan 17.00 pada hari kerja serta pukul 16.00 pada akhir pekan; Selasa–Kamis adalah hari teramai dan Oktober merupakan bulan lengkap teramai. Manhattan menyumbang 56,13% seluruh penumpang dengan Times Sq-42 St sebagai kompleks tersibuk (134.629 penumpang per hari).
+# 5. Di antara variabel numerik, hanya `transfers` yang berkorelasi cukup kuat dengan `ridership` (Spearman 0,73), sedangkan pengaruh `hour` dan `day_of_week` tidak tercermin pada koefisien korelasi karena polanya tidak searah.
 #
 # | Ringkasan Akhir | Nilai |
 # |---|---|
 # | Data mentah terverifikasi | 17.586.768 baris × 12 kolom (315 hari, 428 kompleks) |
-# | Data jam-stasiun (`station_hour`) | 3.187.735 baris (tanpa DST & jam tanpa baris) |
-# | *Dataset* pemodelan (`prepared`) | **3.187.735 baris × 13 kolom**, **0** nilai kosong (`mta_subway_station_hour_2026.parquet`) |
+# | Data jam-stasiun (`station_hour`) | 3.187.735 baris (tanpa DST dan jam tanpa baris) |
+# | *Dataset* pemodelan (`prepared`) | 3.187.735 baris × 13 kolom, 0 nilai kosong (`mta_subway_station_hour_2026.parquet`) |
