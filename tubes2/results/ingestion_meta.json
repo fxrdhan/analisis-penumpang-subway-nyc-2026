@@ -1,0 +1,24 @@
+{
+  "version_last_modified": "Fri, 18 Dec 2026 20:00:59 GMT",
+  "start": "2026-01-01 00:00:00",
+  "end": "2026-12-10 23:00:00",
+  "days": 344,
+  "server_raw_rows": 17351276,
+  "server_total_ridership": 1244984163,
+  "reconciled_days": [
+    344,
+    344
+  ],
+  "station_hours_incl_dst": 3466279,
+  "dst_station_hours_excluded": 421,
+  "station_hours_modeling": 3465858,
+  "unique_hours": 8254,
+  "unique_stations": 428,
+  "grid_possible": 3532712,
+  "grid_absent": 66854,
+  "grid_absent_pct": 1.89,
+  "parquet_size_mb": 13.05,
+  "skew_raw": 7.68,
+  "skew_log": -0.26,
+  "elapsed_sec": 78.5
+}

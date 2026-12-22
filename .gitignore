@@ -2,4 +2,8 @@ dist/
 build/
 pegangan/
 mta_subway_station_hour_2026.parquet
+*.parquet
+tubes2/data/
+__pycache__/
+*.py[cod]
 .DS_Store
