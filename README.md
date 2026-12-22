@@ -2,7 +2,7 @@
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/fxrdhan/analisis-penumpang-subway-nyc-2026/blob/main/Analisis_Penumpang_Subway_NYC_2026.ipynb)
 
-Tugas kelompok mata kuliah **Data Sains dan Analisis**: pengumpulan data, *pre-processing*, penelaahan data
+Tugas Besar UTS mata kuliah **Data Sains dan Analisis**: pengumpulan data, *pre-processing*, penelaahan data
 (*exploratory data analysis*), dan persiapan data untuk pemodelan dengan *dataset* MTA Subway Hourly Ridership.
 
 | Nama | NIM |

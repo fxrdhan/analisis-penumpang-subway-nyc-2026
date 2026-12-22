@@ -3,7 +3,7 @@
 #
 # # Analisis Data Penumpang *Subway* New York City per Jam, Januari–November 2026
 #
-# **Mata kuliah Data Sains dan Analisis**
+# **Tugas Besar UTS — Mata Kuliah Data Sains dan Analisis**
 #
 # | Nama | NIM |
 # |---|---|
