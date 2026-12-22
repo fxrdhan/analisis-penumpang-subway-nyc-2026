@@ -685,6 +685,24 @@ boroughs["share_pct"] = boroughs["riders"] / boroughs["riders"].sum() * 100
 boroughs["per_station_per_day"] = boroughs["riders"] / boroughs["stations"] / len(daily)
 boroughs.drop(columns="riders").sort_values("riders_million", ascending=False)
 
+# %%
+b = boroughs.sort_values("share_pct", ascending=True)
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 3.8))
+
+b["share_pct"].plot(kind="barh", ax=ax1, title="Share of total ridership by borough")
+ax1.set(xlabel="share of riders (%)", ylabel="", xlim=(0, 82))
+for i, (pct, m) in enumerate(zip(b["share_pct"], b["riders_million"])):
+    ax1.text(pct + 1.0, i, f"{pct:.2f}% ({m:.1f}M)", va="center", fontsize=9)
+
+b["per_station_per_day"].plot(kind="barh", ax=ax2, color="tab:orange", title="Average riders per station per day")
+ax2.set(xlabel="riders / station / day", ylabel="", xlim=(0, 21500))
+ax2.set_yticklabels([f"{int(s)} st." for s in b["stations"]])
+for i, val in enumerate(b["per_station_per_day"]):
+    ax2.text(val + 320, i, f"{val:,.0f}", va="center", fontsize=9)
+
+plt.tight_layout()
+plt.show()
+
 # %% [markdown]
 # **Kompleks stasiun tersibuk:** Grafik dan tabel 10 kompleks dengan rata-rata penumpang harian tertinggi, beserta porsi penumpang yang terkumpul di 10 dan 50 kompleks teratas:
 
@@ -725,6 +743,30 @@ payment.rename(columns={"omny": "omny_million", "metrocard": "metrocard_million"
 # %%
 by_fare = clean.groupby("fare_class_category")["ridership"].sum().sort_values(ascending=False)
 (by_fare / by_fare.sum() * 100).to_frame("share_pct")
+
+# %%
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 3.8))
+
+x = range(len(payment))
+ax1.plot(x, payment["omny_pct"], marker="o", color="tab:orange", linewidth=2)
+ax1.set(title="Monthly OMNY share (2026)", ylabel="OMNY share (%)", xlabel="month (*1–11 Nov 2026)", ylim=(96.8, 100.48))
+ax1.set_xticks(list(x))
+ax1.set_xticklabels([p.strftime("%b") + ("*" if p.month == 11 else "") for p in payment.index])
+ax1.annotate(f"{payment['omny_pct'].iloc[0]:.2f}%", (0, payment["omny_pct"].iloc[0]), xytext=(0.25, 97.02), fontsize=9)
+ax1.annotate(f"{payment['omny_pct'].iloc[-1]:.2f}%", (len(payment) - 1, payment["omny_pct"].iloc[-1]), xytext=(8.2, 100.09), fontsize=9, fontweight="bold")
+
+fare_pct = by_fare / by_fare.sum() * 100
+omny_fares = fare_pct[fare_pct.index.str.startswith("OMNY")].rename(lambda s: s.replace("OMNY - ", "OMNY "))
+metro_total = pd.Series({"MetroCard (7 fares)": fare_pct[fare_pct.index.str.startswith("Metrocard")].sum()})
+fare_summary = pd.concat([omny_fares, metro_total]).sort_values(ascending=True)
+colors = ["tab:orange" if k.startswith("MetroCard") else "tab:blue" for k in fare_summary.index]
+fare_summary.plot(kind="barh", ax=ax2, color=colors, title="Fare class composition (% of riders)")
+ax2.set(xlabel="share of riders (%)", ylabel="", xlim=(0, 100))
+for i, val in enumerate(fare_summary):
+    ax2.text(val + 1.2, i, f"{val:.2f}%", va="center", fontsize=9)
+
+plt.tight_layout()
+plt.show()
 
 # %% [markdown]
 # > **Ringkasan Temuan — Bagian 7.7:**
