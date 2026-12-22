@@ -106,12 +106,15 @@ def soda(params):
             response = requests.get(API, params=params, timeout=900)
             response.raise_for_status()
         except requests.RequestException:
+            # Ulangi permintaan sementara bila koneksi terputus atau timeout
             time.sleep(10)
             continue
         version = response.headers.get("Last-Modified", "")
         if version == VERSION:
+            # Baca kode stasiun sebagai teks karena ada ID alfanumerik (mis. TRAM1)
             return pd.read_csv(io.StringIO(response.text), dtype={"station_complex_id": str})
         if version and parsedate_to_datetime(version) > parsedate_to_datetime(VERSION):
+            # Fail-fast agar potongan data tidak tercampur dengan rilis mingguan yang lebih baru
             raise RuntimeError(f"The server now serves data version {version!r}, newer than VERSION; see section 3.1")
         time.sleep(10)
     raise RuntimeError(f"The server did not answer with data version {VERSION}")
@@ -149,10 +152,12 @@ print(f"{len(server_daily)} days | {server_daily['rows'].sum():,} rows on the se
 # %%
 def download_week(start):
     """All rows of the 7 days that begin at `start`."""
+    # Batasi potongan terakhir tepat pada END agar tidak melewati periode analisis
     end = min(start + pd.Timedelta(days=7) - pd.Timedelta(hours=1), END)
     return soda({"$where": between(start, end), "$order": ":id", "$limit": 1_000_000})
 
 
+# Unduh 45 potongan mingguan secara paralel (4 thread) agar lebih cepat
 weeks = pd.date_range(START, END, freq="7D")
 with ThreadPoolExecutor(max_workers=4) as pool:
     parts = list(pool.map(download_week, weeks))
@@ -234,6 +239,7 @@ print(f"Total ridership   : {raw['ridership'].sum():,.0f}")
 # Data hasil unduhan diringkas per hari dengan rumus yang sama seperti *query* server pada Bagian 3.2, lalu dicocokkan hari demi hari untuk memastikan tidak ada baris yang hilang atau terpotong selama pengunduhan.
 
 # %%
+# Ringkas data unduhan per hari untuk dicocokkan terhadap agregat server MTA
 local_daily = raw.groupby(raw["transit_timestamp"].dt.normalize()).agg(
     rows=("ridership", "size"), ridership=("ridership", "sum"), transfers=("transfers", "sum"))
 check = server_daily.merge(local_daily, left_on="day", right_index=True, how="left", suffixes=("_server", "_local"))
@@ -353,13 +359,14 @@ print("Fully identical rows     :", raw.duplicated().sum())
 
 # %%
 DST_HOURS = [pd.Timestamp("2026-03-08 02:00"), pd.Timestamp("2026-11-01 01:00")]
+# Tentukan moda terbanyak per kompleks untuk memperbaiki anomali 2 baris St George (SIR)
 station_mode = raw.groupby("station_complex_id")["transit_mode"].agg(lambda modes: modes.mode()[0])
 
-clean = raw.drop(columns="georeference")
+clean = raw.drop(columns="georeference")  # redundan dengan latitude & longitude
 clean["transit_mode"] = clean["station_complex_id"].map(station_mode)
-clean["transfers"] = clean["transfers"].clip(lower=0)
+clean["transfers"] = clean["transfers"].clip(lower=0)  # ubah 294 transfer negatif ke batas sah 0
 clean[["ridership", "transfers"]] = clean[["ridership", "transfers"]].astype("int32")
-clean["is_dst_transition"] = clean["transit_timestamp"].isin(DST_HOURS)
+clean["is_dst_transition"] = clean["transit_timestamp"].isin(DST_HOURS)  # tandai jam ganda DST
 print(f"Rows flagged is_dst_transition: {clean['is_dst_transition'].sum():,}")
 
 # %% [markdown]
@@ -411,6 +418,7 @@ def describe_counts(frame):
     """describe() with Q1-Q3 labels, IQR, mode, and skewness."""
     stats = frame.describe().T.rename(columns={"25%": "Q1", "50%": "Q2 (median)", "75%": "Q3"})
     stats["count"] = stats["count"].astype("int64")
+    # Tambahkan ukuran sebaran non-parametrik (IQR, modus) dan kemiringan (skewness)
     stats["IQR"] = stats["Q3"] - stats["Q1"]
     stats["mode"] = frame.mode().iloc[0]
     stats["skewness"] = frame.skew()
@@ -550,6 +558,7 @@ print(f"Skewness after log1p transformation : {np.log1p(station_hour['ridership'
 # Profil penumpang per jam dihitung dari total penumpang seluruh stasiun pada setiap jam, tanpa label jam ganda DST 1 November pukul 01.00. Hari kerja mencakup Senin hingga Jumat (termasuk hari libur pada hari tersebut), sedangkan akhir pekan mencakup Sabtu dan Minggu.
 
 # %%
+# Kecualikan jam ganda DST agar profil per jam tidak terdistorsi pada pukul 01.00
 hourly = clean[~clean["is_dst_transition"]].groupby("transit_timestamp")["ridership"].sum().to_frame()
 hourly["hour"] = hourly.index.hour
 hourly["day_type"] = ["Weekend" if day >= 5 else "Weekday" for day in hourly.index.dayofweek]
@@ -651,11 +660,13 @@ boroughs.drop(columns="riders").sort_values("riders_million", ascending=False)
 b = boroughs.sort_values("share_pct", ascending=True)
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 3.8))
 
+# Panel kiri: porsi total penumpang per borough
 b["share_pct"].plot(kind="barh", ax=ax1, title="Share of total ridership by borough")
 ax1.set(xlabel="share of riders (%)", ylabel="", xlim=(0, 82))
 for i, (pct, m) in enumerate(zip(b["share_pct"], b["riders_million"])):
     ax1.text(pct + 1.0, i, f"{pct:.2f}% ({m:.1f}M)", va="center", fontsize=9)
 
+# Panel kanan: rata-rata penumpang per stasiun per hari
 b["per_station_per_day"].plot(kind="barh", ax=ax2, color="tab:orange", title="Average riders per station per day")
 ax2.set(xlabel="riders / station / day", ylabel="", xlim=(0, 21500))
 ax2.set_yticklabels([f"{int(s)} st." for s in b["stations"]])
@@ -707,6 +718,7 @@ by_fare = clean.groupby("fare_class_category")["ridership"].sum().sort_values(as
 # %%
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 3.8))
 
+# Panel kiri: tren pangsa OMNY per bulan (November mencakup 1–11 Nov 2026)
 x = range(len(payment))
 ax1.plot(x, payment["omny_pct"], marker="o", color="tab:orange", linewidth=2)
 ax1.set(title="Monthly OMNY share (2026)", ylabel="OMNY share (%)", xlabel="month (*1–11 Nov 2026)", ylim=(96.8, 100.48))
@@ -715,6 +727,7 @@ ax1.set_xticklabels([p.strftime("%b") + ("*" if p.month == 11 else "") for p in 
 ax1.annotate(f"{payment['omny_pct'].iloc[0]:.2f}%", (0, payment["omny_pct"].iloc[0]), xytext=(0.25, 97.02), fontsize=9)
 ax1.annotate(f"{payment['omny_pct'].iloc[-1]:.2f}%", (len(payment) - 1, payment["omny_pct"].iloc[-1]), xytext=(8.2, 100.09), fontsize=9, fontweight="bold")
 
+# Panel kanan: komposisi jenis tarif OMNY vs gabungan 7 tarif MetroCard
 fare_pct = by_fare / by_fare.sum() * 100
 omny_fares = fare_pct[fare_pct.index.str.startswith("OMNY")].rename(lambda s: s.replace("OMNY - ", "OMNY "))
 metro_total = pd.Series({"MetroCard (7 fares)": fare_pct[fare_pct.index.str.startswith("Metrocard")].sum()})
@@ -787,13 +800,18 @@ plt.show()
 # Kolom `transfers` sengaja tidak diikutkan karena merupakan bagian dari `ridership`; memakainya sebagai fitur akan menyebabkan kebocoran target (*data leakage*). Nilai *outlier* tetap dipertahankan karena mencerminkan aktivitas stasiun sibuk yang sah (Bagian 7.3), dan normalisasi skala ditunda karena kebutuhannya bergantung pada jenis model yang dipilih.
 
 # %%
+# Pilih kolom inti tanpa transfers untuk mencegah data leakage terhadap target
 prepared = station_hour[["transit_timestamp", "station_complex_id", "borough", "ridership"]].copy()
+
+# Bentuk fitur waktu, tipe kategori stasiun, dan target logaritmik ln(1 + x)
 prepared["station_complex_id"] = prepared["station_complex_id"].astype("category")
 prepared["hour"] = prepared["transit_timestamp"].dt.hour
 prepared["day_of_week"] = prepared["transit_timestamp"].dt.dayofweek
 prepared["is_weekend"] = (prepared["day_of_week"] >= 5).astype("int8")
 prepared["month"] = prepared["transit_timestamp"].dt.month
 prepared["log_ridership"] = np.log1p(prepared["ridership"])
+
+# One-hot encoding borough (ganti spasi pada Staten Island dengan garis bawah)
 prepared["borough"] = prepared["borough"].str.replace(" ", "_")
 prepared = pd.get_dummies(prepared, columns=["borough"], prefix="borough", dtype="int8")
 prepared.head()
