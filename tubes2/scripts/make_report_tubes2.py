@@ -51,6 +51,16 @@ def pages_text(pdf: Path) -> list[str]:
 squash = lambda s: re.sub(r"\s+", "", s)
 
 
+def to_roman(num: int) -> str:
+    vals = [(10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")]
+    out = []
+    for v, sym in vals:
+        while num >= v:
+            out.append(sym)
+            num -= v
+    return "".join(out)
+
+
 def heading_pages(pdf: Path) -> dict[str, str]:
     texts = [squash(t) for t in pages_text(pdf)]
     toc = json.loads((RENDER / "toc_entries.json").read_text())
@@ -58,11 +68,17 @@ def heading_pages(pdf: Path) -> dict[str, str]:
     pages, cursor = {}, start
     for e in toc:
         key = squash(e["search"].replace("*", ""))
-        i = next((j for j in range(cursor, len(texts)) if key in texts[j]), None)
-        if i is None:
-            raise SystemExit(f"heading not found: {e['text']} (key={key})")
-        pages[e["text"]] = str(i - start + 1)
-        cursor = i
+        if e.get("front"):
+            i = next((j for j in range(2, start) if key in texts[j]), None)
+            if i is None:
+                raise SystemExit(f"front heading not found: {e['text']} (key={key})")
+            pages[e["text"]] = to_roman(i)
+        else:
+            i = next((j for j in range(cursor, len(texts)) if key in texts[j]), None)
+            if i is None:
+                raise SystemExit(f"heading not found: {e['text']} (key={key})")
+            pages[e["text"]] = str(i - start + 1)
+            cursor = i
     return pages
 
 
