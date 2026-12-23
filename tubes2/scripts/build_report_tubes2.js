@@ -1,0 +1,569 @@
+// Builds the formal academic report of Tugas Besar UAS Data Sains dan Analisis
+// (Predictive modeling of NYC Subway Hourly Ridership, 2026) matching the exact
+// Telkom University formatting & typography of the Tubes 1 UTS report.
+// Usage: NODE_PATH=/Users/macbook/Documents/DSA-MTA/build/report/node_modules node build_report_tubes2.js <meta.json> <results.json> <fig_dir> <out.docx> <aux_dir> [toc_pages.json]
+const fs = require("fs");
+const path = require("path");
+const {
+  Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, ImageRun,
+  AlignmentType, HeadingLevel, WidthType, BorderStyle, ShadingType, LevelFormat, Footer, PageNumber,
+  NumberFormat, TabStopType, LeaderType, Tab, SectionType, VerticalAlign, Bookmark, InternalHyperlink, ExternalHyperlink,
+} = require("docx");
+
+const META = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const R = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
+const FIGS = process.argv[4];
+const OUT = process.argv[5];
+const AUX_DIR = process.argv[6];
+const TOC_PAGES = process.argv[7] && fs.existsSync(process.argv[7])
+  ? JSON.parse(fs.readFileSync(process.argv[7], "utf8"))
+  : {};
+
+const LOGO = "/Users/macbook/Documents/DSA-MTA/build/report/assets/logo_telkom.png";
+const COLAB_URL = "https://colab.research.google.com/github/fxrdhan/analisis-penumpang-subway-nyc-2026/blob/main/tubes2/Pemodelan_Penumpang_Subway_NYC_2026.ipynb";
+const FONT = "Times New Roman";
+const MONO = "Courier New";
+const GRAY = "8C8C8C";
+
+const CM = 567;
+const PAGE = { width: 11906, height: 16838 };
+const MARGIN = { top: 3 * CM, right: 3 * CM, bottom: 3 * CM, left: 4 * CM, header: 708, footer: 708 };
+const CONTENT_W = PAGE.width - MARGIN.left - MARGIN.right;
+const LINE = 360;
+
+// Indonesian number formatting: 3.465.858 and 0,3175
+const n = (x, d = 0) => Number(x).toLocaleString("id-ID", { minimumFractionDigits: d, maximumFractionDigits: d });
+const pct = (x, d = 2) => `${n(x, d)}%`;
+const mil = (x, d = 2) => `${n(x / 1e6, d)} juta`;
+const MONTHS = "Januari Februari Maret April Mei Juni Juli Agustus September Oktober November Desember".split(" ");
+const dateId = (iso) => {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+};
+
+function fit(widths) {
+  const total = widths.reduce((a, b) => a + b, 0);
+  const out = widths.map((w) => Math.round((w * CONTENT_W) / total));
+  out[out.length - 1] += CONTENT_W - out.reduce((a, b) => a + b, 0);
+  return out;
+}
+
+function runs(text, base = {}) {
+  return String(text).split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/).filter(Boolean).map((part) => {
+    if (part.startsWith("**")) return new TextRun({ ...base, text: part.slice(2, -2), bold: true });
+    if (part.startsWith("`")) {
+      const size = base.size ? base.size - 2 : 22;
+      const code = part.slice(1, -1);
+      const t = !base.size && code.length <= 24 ? code.replace(/ /g, "\u00A0") : code;
+      return new TextRun({ ...base, text: t, font: MONO, size });
+    }
+    if (part.startsWith("*") && part.length > 2) return new TextRun({ ...base, text: part.slice(1, -1), italics: true });
+    return new TextRun({ ...base, text: part });
+  });
+}
+const plain = (text) => String(text).replace(/[*`]/g, "");
+
+const body = (text) => new Paragraph({
+  children: runs(text), alignment: AlignmentType.JUSTIFIED,
+  indent: { firstLine: 720 }, spacing: { after: 120, line: LINE },
+});
+let numberedList = 0;
+const numbered = (items) => {
+  numberedList += 1;
+  return items.map((text) => new Paragraph({
+    numbering: { reference: "numbers", level: 0, instance: numberedList }, children: runs(text),
+    alignment: AlignmentType.JUSTIFIED, spacing: { after: 60, line: LINE },
+  }));
+};
+
+const toc = [];
+let chapter = 0;
+let tableNo = 0;
+let figureNo = 0;
+function anchor(entry) {
+  entry.anchor = `_Toc${String(toc.length + 1).padStart(3, "0")}`;
+  toc.push(entry);
+  return entry.anchor;
+}
+function bab(roman, title, { first = false } = {}) {
+  chapter += 1; tableNo = 0; figureNo = 0;
+  const id = anchor({ level: 0, text: `BAB ${roman} ${title}`, search: title });
+  return new Paragraph({
+    heading: HeadingLevel.HEADING_1, alignment: AlignmentType.CENTER, pageBreakBefore: !first,
+    children: [new Bookmark({ id, children: [new TextRun({ text: `BAB ${roman}` }), new TextRun({ text: title, break: 1 })] })],
+  });
+}
+function sub(num, title) {
+  const text = `${num} ${title}`;
+  const id = anchor({ level: 1, text, search: plain(text) });
+  return new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new Bookmark({ id, children: runs(text) })] });
+}
+function sub3(num, title) {
+  const text = `${num} ${title}`;
+  const id = anchor({ level: 2, text, search: plain(text) });
+  return new Paragraph({ heading: HeadingLevel.HEADING_3, children: [new Bookmark({ id, children: runs(text) })] });
+}
+function unnumbered(title) {
+  const id = anchor({ level: 0, text: title, search: title });
+  return new Paragraph({
+    heading: HeadingLevel.HEADING_1, alignment: AlignmentType.CENTER, pageBreakBefore: true,
+    children: [new Bookmark({ id, children: [new TextRun({ text: title })] })],
+  });
+}
+
+const line = { style: BorderStyle.SINGLE, size: 4, color: GRAY };
+const cellBorders = { top: line, bottom: line, left: line, right: line };
+const none = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+const noBorders = { top: none, bottom: none, left: none, right: none };
+
+function cell(text, width, { header = false, keepNext = false, align, fontSize = 18 } = {}) {
+  return new TableCell({
+    width: { size: width, type: WidthType.DXA }, borders: cellBorders,
+    shading: header ? { type: ShadingType.CLEAR, color: "auto", fill: "E7E6E6" } : undefined,
+    margins: { top: 45, bottom: 45, left: 75, right: 75 },
+    verticalAlign: VerticalAlign.CENTER,
+    children: [new Paragraph({
+      alignment: header ? AlignmentType.CENTER : (align || AlignmentType.LEFT),
+      spacing: { line: 230 }, keepNext,
+      children: runs(text, { size: fontSize, bold: header || undefined }),
+    })],
+  });
+}
+
+function caption(kind, no, text, size) {
+  return [new TextRun({ text: `${kind} ${chapter}.${no} `, bold: true, size }), ...runs(text, { size })];
+}
+
+const tableChecks = [];
+function table(title, rawWidths, header, rows, { numeric = [], fontSize = 18 } = {}) {
+  tableNo += 1;
+  const widths = fit(rawWidths);
+  const trs = [new TableRow({
+    tableHeader: true, cantSplit: true,
+    children: header.map((h, i) => cell(h, widths[i], { header: true, keepNext: true, fontSize })),
+  })];
+  rows.forEach((row, r) => {
+    const keepNext = r < rows.length - 1;
+    trs.push(new TableRow({
+      cantSplit: true,
+      children: row.map((c, i) => cell(c, widths[i], {
+        keepNext, fontSize, align: numeric.includes(i) ? AlignmentType.RIGHT : undefined,
+      })),
+    }));
+  });
+  tableChecks.push({ caption: plain(`Tabel ${chapter}.${tableNo} ${title}`), last: rows[rows.length - 1].map(plain) });
+  return [
+    new Paragraph({
+      alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 180, after: 80 },
+      children: caption("Tabel", tableNo, title, 22),
+    }),
+    new Table({ width: { size: CONTENT_W, type: WidthType.DXA }, columnWidths: widths, rows: trs }),
+    new Paragraph({ spacing: { after: 120 }, children: [] }),
+  ];
+}
+const tref = (k = 1) => `Tabel ${chapter}.${tableNo + k}`;
+const fref = (k = 1) => `Gambar ${chapter}.${figureNo + k}`;
+
+function pngSize(file) {
+  const b = fs.readFileSync(file);
+  return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+}
+
+function figure(filename, title, alt, { widthIn = 5.5, maxHeightIn = 7.5, before = 140 } = {}) {
+  figureNo += 1;
+  const full = path.join(FIGS, filename);
+  const { w, h } = pngSize(full);
+  const wIn = Math.min(widthIn, (maxHeightIn * w) / h);
+  const width = Math.round(wIn * 96);
+  const height = Math.round((width * h) / w);
+  return [
+    new Paragraph({
+      alignment: AlignmentType.CENTER, keepNext: true, spacing: { before, after: 60 },
+      children: [new ImageRun({
+        type: "png", data: fs.readFileSync(full), transformation: { width, height },
+        altText: { title: `Gambar ${chapter}.${figureNo}`, description: alt, name: filename },
+      })],
+    }),
+    new Paragraph({
+      alignment: AlignmentType.CENTER, spacing: { after: 180 },
+      children: caption("Gambar", figureNo, title, 22),
+    }),
+  ];
+}
+
+const colabLink = () => [
+  new Paragraph({
+    alignment: AlignmentType.CENTER, spacing: { after: 200 },
+    children: [new ExternalHyperlink({
+      link: COLAB_URL,
+      children: [new TextRun({ text: COLAB_URL, font: FONT, size: 20, color: "0563C1", underline: {} })],
+    })],
+  }),
+];
+
+// ---------- Verified dynamic metrics from JSON ----------
+const S = R.split;
+const B_MED = R.baselines.station_hour_median;
+const B_NAIVE = R.baselines.seasonal_naive_168h;
+const SA = R.scenarios.A;
+const SB = R.scenarios.B;
+const AB_TT = R.ablations.target_transform_lgbm_A;
+const AB_HOL = R.ablations.holiday_feature_lgbm_A;
+const AB_OOV = R.ablations.oov_month_embedding_diagnostic;
+const EA = R.error_analysis;
+const SHAP_A = R.shap_lgbm_A_mean_abs;
+const SHAP_B = R.shap_lgbm_B_mean_abs;
+
+// IEEE References (numbered automatically in order of first citation)
+const ACCESSED = "23 Desember 2026";
+const SOURCES = {
+  dataset: `Metropolitan Transportation Authority, “MTA Subway Hourly Ridership: Beginning 2025,” *data.ny.gov*. Diakses: ${ACCESSED}. [Daring]. Tersedia: https://data.ny.gov/d/5wq4-mkjj`,
+  overview: `Metropolitan Transportation Authority, “MTA Subway Hourly Ridership Overview,” lampiran *dataset* pada *data.ny.gov*. Diakses: ${ACCESSED}. [Daring]. Tersedia: https://data.ny.gov/api/views/5wq4-mkjj/files/fecde4fe-54f3-4233-9b4f-b9ff58d0402e?download=true&filename=MTA_SubwayHourlyRidership_Overview.pdf`,
+  dictionary: `Metropolitan Transportation Authority, “MTA Subway Hourly Ridership Data Dictionary,” lampiran *dataset* pada *data.ny.gov*. Diakses: ${ACCESSED}. [Daring]. Tersedia: https://data.ny.gov/api/views/5wq4-mkjj/files/3ad6ff48-c4f3-474c-8c5d-2a51173bd554?download=true&filename=MTA_SubwayHourlyRidership_DataDictionary.pdf`,
+  soql: `Tyler Technologies, “SoQL Function and Keyword Listing,” *Socrata Developer Portal*. Diakses: ${ACCESSED}. [Daring]. Tersedia: https://dev.socrata.com/docs/functions/`,
+  headers: `Tyler Technologies, “Response Codes & Headers,” *Socrata Developer Portal*. Diakses: ${ACCESSED}. [Daring]. Tersedia: https://dev.socrata.com/docs/response-codes`,
+  opm: `U.S. Office of Personnel Management, “Federal Holidays,” *OPM.gov*. Diakses: ${ACCESSED}. [Daring]. Tersedia: https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/`,
+  sklearn: `F. Pedregosa dkk., “Scikit-learn: Machine Learning in Python,” *Journal of Machine Learning Research*, vol. 12, hlm. 2825—2830, 2011.`,
+  lgbm: `G. Ke dkk., “LightGBM: A Highly Efficient Gradient Boosting Decision Tree,” dalam *Advances in Neural Information Processing Systems (NeurIPS)*, vol. 30, 2017.`,
+  xgb: `T. Chen dan C. Guestrin, “XGBoost: A Scalable Tree Boosting System,” dalam *Proceedings of the 22nd ACM SIGKDD International Conference on Knowledge Discovery and Data Mining*, hlm. 785—794, 2016.`,
+  emb: `C. Guo dan F. Berkhahn, “Entity Embeddings of Categorical Variables,” *arXiv:1604.06737*, 2016.`,
+  grinsztajn: `L. Grinsztajn, E. Oyallon, dan G. Varoquaux, “Why Do Tree-Based Models Still Outperform Deep Learning on Typical Tabular Data?,” dalam *Advances in Neural Information Processing Systems (NeurIPS)*, vol. 35, 2022.`,
+  treeshap: `S. M. Lundberg dkk., “From Local Explanations to Global Understanding with Explainable AI for Trees,” *Nature Machine Intelligence*, vol. 2, no. 1, hlm. 56—67, 2020.`,
+};
+const cited = [];
+const cite = (...keys) => keys.map((k) => {
+  if (!SOURCES[k]) throw new Error(`unknown source: ${k}`);
+  if (!cited.includes(k)) cited.push(k);
+  return `[${cited.indexOf(k) + 1}]`;
+}).join(", ");
+
+// ---------- Cover ----------
+const center = (text, { size = 24, bold = false, after = 0, before = 0 } = {}) => new Paragraph({
+  alignment: AlignmentType.CENTER, spacing: { before, after, line: 276 }, children: runs(text, { size, bold }),
+});
+function coverMembers() {
+  const widths = [3800, 2000];
+  const row = (name, nim) => new TableRow({
+    children: [name, nim].map((t, i) => new TableCell({
+      width: { size: widths[i], type: WidthType.DXA }, borders: noBorders, verticalAlign: VerticalAlign.CENTER,
+      margins: { top: 20, bottom: 20, left: 80, right: 80 },
+      children: [new Paragraph({ alignment: i === 0 ? AlignmentType.LEFT : AlignmentType.RIGHT, children: runs(t) })],
+    })),
+  });
+  return new Table({
+    alignment: AlignmentType.CENTER, width: { size: widths[0] + widths[1], type: WidthType.DXA },
+    columnWidths: widths, borders: noBorders,
+    rows: [
+      row("Muhammad Raffi Ibrahim", "101032300020"),
+      row("Zacky Yusup Hakim", "101032300183"),
+      row("Firdaus Arif Ramadhani", "101032300131"),
+    ],
+  });
+}
+const logo = pngSize(LOGO);
+const LOGO_W = Math.round(5 / 2.54 * 96);
+const cover = [
+  center("LAPORAN TUGAS BESAR UAS", { size: 28, bold: true, after: 60 }),
+  center("MATA KULIAH DATA SAINS DAN ANALISIS", { size: 24, bold: true, after: 360 }),
+  center("PEMODELAN PREDIKTIF PENUMPANG *SUBWAY*", { size: 32, bold: true, after: 60 }),
+  center("NEW YORK CITY PER JAM", { size: 32, bold: true, after: 60 }),
+  center("TAHUN 2026", { size: 32, bold: true, after: 180 }),
+  center("Rekayasa Fitur, Perbandingan Model Lintas Keluarga, Uji Ablasi, dan Analisis Galat", { size: 23, after: 520 }),
+  new Paragraph({
+    alignment: AlignmentType.CENTER, spacing: { after: 520 },
+    children: [new ImageRun({
+      type: "png", data: fs.readFileSync(LOGO),
+      transformation: { width: LOGO_W, height: Math.round((LOGO_W * logo.h) / logo.w) },
+      altText: { title: "Logo Universitas Telkom", description: "Logo vertikal Universitas Telkom", name: "logo_telkom.png" },
+    })],
+  }),
+  center("Disusun oleh:", { after: 120 }),
+  coverMembers(),
+  center("", { after: 1150 }),
+  center("PROGRAM STUDI S1 TEKNIK KOMPUTER", { size: 26, bold: true }),
+  center("FAKULTAS TEKNIK ELEKTRO", { size: 26, bold: true }),
+  center("UNIVERSITAS TELKOM", { size: 26, bold: true }),
+  center("2026", { size: 26, bold: true }),
+];
+
+// Event annotations for worst 8 test days
+const DAY_NOTES = {
+  "2026-11-26": "Thanksgiving Day (libur penutupan penuh)",
+  "2026-11-01": "Minggu NYC Marathon dan peralihan DST",
+  "2026-11-27": "Black Friday (hari jembatan non-libur federal)",
+  "2026-11-25": "Rabu menjelang Thanksgiving (arus mudik)",
+  "2026-12-05": "Sabtu awal Desember (lonjakan belanja akhir pekan)",
+  "2026-11-28": "Sabtu libur panjang pasca-Thanksgiving",
+  "2026-11-11": "Veterans Day (libur federal parsial, swasta masuk)",
+  "2026-11-07": "Sabtu awal November (aktivitas akhir pekan tinggi)",
+};
+
+const rmsleDropNaivePct = ((B_NAIVE.test.rmsle - SB.XGBoost.test.rmsle) / B_NAIVE.test.rmsle) * 100;
+const ridgeDropPct = ((SA.Ridge.test.rmsle - SB.Ridge.test.rmsle) / SA.Ridge.test.rmsle) * 100;
+const logDropPct = ((AB_TT.train_on_raw_ridership.rmsle - AB_TT.train_on_log_ridership.rmsle) / AB_TT.train_on_raw_ridership.rmsle) * 100;
+const holDropPct = ((AB_HOL.holidays_only_without_feature.rmsle - AB_HOL.holidays_only_with_feature.rmsle) / AB_HOL.holidays_only_without_feature.rmsle) * 100;
+const wapeHolDiff = AB_HOL.holidays_only_without_feature.wape_pct - AB_HOL.holidays_only_with_feature.wape_pct;
+
+// ---------- Main Content ----------
+const content = [
+  bab("I", "PENDAHULUAN", { first: true }),
+  sub("1.1", "Latar Belakang"),
+  body(`Tugas Besar UTS sebelumnya telah mengumpulkan, memvalidasi, membersihkan, dan menelaah *dataset* MTA Subway Hourly Ridership tahun 2026 dari portal data terbuka Negara Bagian New York ${cite("dataset")}. Empat temuan pokok dari penelaahan tersebut secara langsung menentukan rancangan tahap pemodelan pada laporan ini. Pertama, sebaran jumlah penumpang per jam-stasiun menceng kanan sangat tajam (*skewness* ${n(META.skew_raw, 2)}) karena nilainya membentang dari satu penumpang pada dini hari hingga lebih dari 20.000 penumpang pada jam sibuk di stasiun pusat, sehingga transformasi \`log1p(ridership)\` diperlukan untuk menyeimbangkan skala (*skewness* turun menjadi ${n(META.skew_log, 2)}). Kedua, pola harian dan mingguan bersifat non-linear dengan dua puncak komuter pada hari kerja serta satu puncak landai pada akhir pekan. Ketiga, kolom \`transfers\` merupakan bagian langsung dari \`ridership\` ${cite("dictionary")} sehingga wajib dikeluarkan demi mencegah kebocoran target (*target leakage*). Keempat, sebagian besar hari kerja tersepi bertepatan dengan hari libur federal Amerika Serikat ${cite("opm")}, dan data berurutan sepanjang waktu sehingga pemisahan data harus mengikuti urutan kronologis.`),
+  body("Laporan ini merumuskan dan melaksanakan pemodelan prediktif jumlah penumpang per jam-stasiun sebagai kelanjutan langsung Tugas Besar UTS. Seluruh keputusan perancangan — mulai dari penguncian *snapshot* data, pembentukan dua skenario fitur kausal, pemilihan empat algoritma dari tiga keluarga model, pembandingan terhadap dua *baseline* tanpa pelatihan, hingga pembuktian keputusan desain lewat tiga eksperimen ablasi — diuji dan dipertanggungjawabkan secara kuantitatif. Seluruh pelatihan dan evaluasi dieksekusi pada Google Colab menggunakan akselerator GPU Tesla T4."),
+  body("*Notebook* pemodelan beserta seluruh keluaran tabel dan grafik dapat diakses melalui tautan berikut."),
+  ...colabLink(),
+
+  sub("1.2", "Rumusan Masalah"),
+  ...numbered([
+    "Seberapa jauh model regresi non-linear (`LightGBM`, `XGBoost`, dan `PyTorch Entity-Embedding MLP`) melampaui model linear (`Ridge`) serta *baseline* tanpa pelatihan pada peramalan jumlah penumpang per jam-stasiun?",
+    "Berapa besar peningkatan akurasi ketika fitur historis kausal (Skenario B) ditambahkan di atas fitur kalender dan lokasi murni (Skenario A)?",
+    "Apakah keputusan desain utama — yaitu transformasi target `log1p`, indikator hari libur federal AS, dan penghindaran *embedding* diskrit pada variabel bulan — terbukti secara empiris memperbaiki generalisasi pada data uji masa depan?",
+    "Pada segmen jam, kategori hari, *borough*, dan peristiwa kalender apa model terbaik tetap mencatat galat tertinggi, serta fitur apa yang paling dominan menurut nilai TreeSHAP?",
+  ]),
+
+  sub("1.3", "Tujuan"),
+  ...numbered([
+    "Membangun *dataset* pemodelan jam-stasiun tahun 2026 yang terkunci versinya, terverifikasi 100% terhadap server MTA, dan tersimpan secara luring dalam format Parquet.",
+    "Merancang dua skenario rekayasa fitur kausal bebas kebocoran data beserta pembagian kronologis *Train*, *Validation*, dan *Test* yang adil bagi seluruh model.",
+    "Membandingkan kinerja, waktu latih, dan waktu inferensi empat model lintas tiga keluarga algoritma (`Ridge`, `LightGBM`, `XGBoost`, dan `PyTorch MLP`) terhadap dua *baseline* tanpa pelatihan.",
+    "Membuktikan keputusan desain lewat eksperimen ablasi, menjelaskan kontribusi fitur melalui exact TreeSHAP, serta membedah sumber galat operasional sebagai dasar rekomendasi implementasi.",
+  ]),
+
+  sub("1.4", "Ruang Lingkup"),
+  body(`Pemodelan memakai *snapshot* resmi MTA versi \`${META.version_last_modified}\` untuk rentang ${n(META.days)} hari penuh, mulai 1 Januari 2026 pukul 00.00 sampai ${dateId(META.end)} pukul 23.00. Pemilihan versi 18 Desember 2026 (melanjutkan versi 25 November pada UTS) dilandasi dua alasan teknis: berkas mentah versi 25 November tidak diarsipkan di *mirror* publik sehingga penguncian versi terbaru yang langsung disimpan ke berkas Parquet lokal (${n(META.parquet_size_mb, 2)} MB) menjamin reproduksibilitas penuh, sekaligus menyediakan periode uji tahanan masa depan selama 40 hari penuh (1 November—10 Desember 2026) yang memuat uji stres kalender nyata seperti *NYC Marathon*, *Veterans Day*, *Thanksgiving*, dan *Black Friday* tanpa memotong periode latih Januari—September.`),
+
+  bab("II", "PEMBAHASAN"),
+  sub("2.1", "Pengumpulan Data Terkunci dan Validasi Server"),
+  body(`Sesuai prinsip reproduksibilitas pada Tugas Besar UTS, setiap *query* SoQL ${cite("soql")} yang dikirim ke SODA API memeriksa *header* \`Last-Modified\` ${cite("headers")} terlebih dahulu agar potongan data tidak tercampur lintas rilis mingguan MTA ${cite("overview")}. Karena satuan prediksi berada pada tingkat jam-stasiun dan kolom \`transfers\` tidak diikutkan demi mencegah kebocoran target, agregasi \`sum(ridership)\` per \`(transit_timestamp, station_complex_id, borough)\` dijalankan langsung di sisi server dalam 25 potongan dua mingguan. Langkah ini secara matematis identik dengan mengunduh seluruh ${n(META.server_raw_rows)} baris mentah lalu menjumlahkannya secara lokal karena setiap \`station_complex_id\` berpasangan unik 1-ke-1 dengan satu \`borough\`, namun mempercepat pengunduhan hingga selesai dalam ${n(META.elapsed_sec, 1)} detik.`),
+  body(`Validasi harian mencocokkan total penumpang lokal terhadap ringkasan server MTA dan menghasilkan kecocokan sempurna pada ${n(META.reconciled_days[0])} dari ${n(META.reconciled_days[1])} hari dengan total ${n(META.server_total_ridership)} penumpang. Seluruh pemeriksaan kualitas lolos tanpa pelanggaran (nol nilai kosong, seluruh hitungan bilangan bulat minimal 1, seluruh stempel waktu tepat di awal jam, nol kunci jam-stasiun ganda, dan pemetaan stasiun ke *borough* selalu tunggal). Sebanyak ${n(META.dst_station_hours_excluded)} baris jam ganda *Daylight Saving Time* (1 November 2026 pukul 01.00) dikecualikan agar konsisten dengan UTS, menghasilkan ${n(META.station_hours_modeling)} baris pemodelan pada ${n(META.unique_stations)} kompleks stasiun dan ${n(META.unique_hours)} jam unik.`),
+  body(`Dari ${n(META.grid_possible)} kombinasi jam-stasiun yang mungkin, terdapat ${n(META.grid_absent)} sel absen (${pct(META.grid_absent_pct)}). Karena kamus data MTA ${cite("dictionary")} tidak membedakan antara ketiadaan penumpang dan penutupan stasiun sementara (misalnya pekerjaan rel akhir pekan), sel absen tidak diimputasi paksa menjadi nol agar model tidak mempelajari angka nol semu. Ringkasan data dan lingkungan eksekusi tercantum pada ${tref()}.`),
+  ...table("Ringkasan Data Hasil Ingesti dan Lingkungan Eksekusi", [3100, 5926], ["Komponen", "Keterangan Terverifikasi"], [
+    ["*Snapshot* MTA terkunci", `\`${META.version_last_modified}\` (1 Jan—10 Des 2026, ${n(META.days)} hari)`],
+    ["Rekonsiliasi server", `${n(META.reconciled_days[0])} / ${n(META.reconciled_days[1])} hari identik (${n(META.server_raw_rows)} baris mentah, ${n(META.server_total_ridership)} penumpang)`],
+    ["Tabel pemodelan bersih", `${n(META.station_hours_modeling)} baris jam-stasiun (tanpa ${n(META.dst_station_hours_excluded)} baris DST; ${n(META.unique_stations)} kompleks; ${n(META.parquet_size_mb, 2)} MB Parquet)`],
+    ["Sel absen pada kisi", `${n(META.grid_absent)} dari ${n(META.grid_possible)} sel (${pct(META.grid_absent_pct)}), tidak diimputasi nol semu`],
+    ["*Skewness* target", `${n(META.skew_raw, 2)} pada \`ridership\` mentah turun menjadi ${n(META.skew_log, 2)} pada \`log1p(ridership)\``],
+    ["Lingkungan komputasi", `Google Colab GPU ${R.gpu_name} (\`torch 2.14.1+cu130\`, \`xgboost 3.4.1\`, \`lightgbm 4.6.0\`, \`scikit-learn 1.6.1\`, \`SEED = 42\`)`],
+  ]),
+
+  sub("2.2", "Rekayasa Fitur dan Pemisahan Kronologis"),
+  sub3("2.2.1", "Skenario A (Tanpa *Lag*) dan Skenario B (Dengan *Lag*)"),
+  body(`Pemodelan dibandingkan pada dua skenario fitur yang sekaligus berfungsi sebagai studi ablasi untuk mengukur nilai tambah informasi historis. Skenario A hanya memakai fitur yang selalu diketahui jauh hari sebelumnya, yaitu identitas kompleks stasiun, *borough*, koordinat lintang dan bujur, komponen kalender, pasangan siklikal sinus-kosinus untuk jam, hari, dan bulan agar batas periodik (seperti pukul 23.00 ke 00.00 dan Desember ke Januari) tersambung mulus, serta indikator biner 11 hari libur federal resmi AS tahun 2026 dari OPM ${cite("opm")}. Skenario ini mewakili perencanaan jadwal armada jangka panjang beberapa pekan ke depan.`),
+  body(`Skenario B menambahkan enam fitur historis yang dibangun secara kausal ketat pada kisi hari kalender penuh per kompleks stasiun dan jam (tensor 3 dimensi berukuran 428 × 24 × 344 hari) sehingga jeda 24 jam (\`lag_24h\`) dan 168 jam (\`lag_168h\`) tetap menunjuk tepat satu hari dan tujuh hari kalender sebelumnya meskipun terdapat sel absen di antaranya. Nilai *lag* yang kebetulan absen (${pct(S.lag_24h_missing_pct)} pada \`lag_24h\` dan ${pct(S.lag_168h_missing_pct)} pada \`lag_168h\`) ditandai lewat dua indikator biner ketiadaan *lag* dan diisi menggunakan median \`(station_complex_id, hour)\` yang dihitung semata-mata dari data latih (*Train*) agar tidak ada kebocoran statistik masa depan. Rincian seluruh fitur tercantum pada ${tref()}.`),
+  ...table("Rincian Fitur pada Skenario A dan Skenario B", [1850, 2900, 4276], ["Kelompok", "Nama Fitur", "Peran dan Cakupan Skenario"], [
+    ["Lokasi (4)", "`station_complex_id`, `borough`, `latitude`, `longitude`", "Skenario A & B — menangkap skala dasar tiap kompleks dan sebaran geografis NYC"],
+    ["Kalender (5)", "`hour`, `day_of_week`, `is_weekend`, `month`, `is_us_holiday`", "Skenario A & B — ritme harian, akhir pekan, tren bulanan, dan hari libur federal OPM 2026"],
+    ["Siklikal (6)", "`hour_sin/cos`, `dow_sin/cos`, `month_sin/cos`", "Skenario A & B — representasi periodik kontinu bagi model linear dan jaringan saraf"],
+    ["Historis kausal (4)", "`lag_24h`, `lag_168h`, `roll_7d_same_hour`, `roll_4w_same_dow_hour`", "Khusus Skenario B — histori masa lalu tepat pada skala `log1p(ridership)` di jam dan stasiun sama"],
+    ["Indikator absen (2)", "`lag_24h_missing`, `lag_168h_missing`", "Khusus Skenario B — menandai observasi yang histori 24 jam atau 168 jam sebelumnya absen di MTA"],
+  ]),
+
+  sub3("2.2.2", "Pemisahan Data Kronologis"),
+  body("Karena volume penumpang per jam memiliki autokorelasi kuat antarjam yang berdekatan, pemisahan acak (*random k-fold*) akan membocorkan informasi hari yang sama ke data latih dan menghasilkan metrik yang terlalu optimistis. Oleh karena itu, data dibagi secara kronologis ketat. Pekan pertama (1—7 Januari 2026) dipakai semata-mata sebagai masa pemanasan untuk mengisi `lag_168h` awal lalu dibuang secara seragam dari Skenario A maupun Skenario B agar kedua skenario dievaluasi pada baris yang sama persis. Seluruh *hyperparameter tuning*, *early stopping*, dan pemilihan model dilakukan pada partisi *Validation* (Oktober 2026), sedangkan partisi *Test* (November—10 Desember 2026) dibekukan hingga evaluasi akhir seperti dirangkum pada " + `${tref()}.`),
+  ...table("Pembagian Kronologis Data Pemodelan", [1750, 2350, 950, 1250, 2726], ["Partisi", "Rentang Tanggal", "Hari", "Baris", "Fungsi"], [
+    ["*Warmup*", "1 Jan—7 Jan 2026", "7", n(S.warmup_dropped_rows), "Mengisi `lag_168h` awal; dibuang seragam di A & B"],
+    ["*Train*", "8 Jan—30 Sep 2026", "266", n(S.train_rows), "Pelatihan model, *fitting* `StandardScaler`, dan median imputasi *lag*"],
+    ["*Validation*", "1 Okt—31 Okt 2026", "31", n(S.val_rows), "*Tuning*, *early stopping*, dan seleksi model (mencakup Columbus Day)"],
+    ["*Test*", "1 Nov—10 Des 2026", "40", n(S.test_rows), "Evaluasi akhir tahanan (Veterans Day, Thanksgiving, Black Friday)"],
+  ], { numeric: [2, 3] }),
+
+  sub("2.3", "Metrik Evaluasi dan *Baseline* Tanpa Pelatihan"),
+  body("Evaluasi dilakukan sekaligus pada dua skala karena volume penumpang antarstasiun berbeda hingga empat orde besaran. Pada skala logaritmik digunakan RMSLE (setara RMSE pada `log_ridership`) sebagai metrik seleksi utama serta R² (log) agar akurasi relatif stasiun kecil pada dini hari dinilai setara dengan stasiun raksasa pada jam sibuk. Pada skala penumpang asli pasca transformasi balik `expm1` dilaporkan MAE, RMSE, SMAPE, dan WAPE (*Weighted Absolute Percentage Error*, yakni rasio total galat mutlak terhadap total penumpang aktual). WAPE menggantikan MAPE biasa karena MAPE meledak secara tidak proporsional ketika volume dini hari hanya 1—5 penumpang."),
+  body(`Sebagai batas bawah kelayakan, dua *baseline* tanpa pelatihan diukur terlebih dahulu pada *Validation* dan *Test*, yaitu median historis \`(station_complex_id, hour)\` dari *Train* serta *Seasonal Naive* yang menyalin nilai \`lag_168h\` tepat satu pekan sebelumnya. Hasilnya pada ${tref()} menunjukkan bahwa *Seasonal Naive* cukup kuat pada bulan normal Oktober (WAPE ${pct(B_NAIVE.val.wape_pct)}), tetapi melesat naik ke WAPE ${pct(B_NAIVE.test.wape_pct)} dan RMSLE ${n(B_NAIVE.test.rmsle, 4)} pada November—Desember akibat guncangan pekan libur Thanksgiving.`),
+  ...table("Kinerja *Baseline* Tanpa Pelatihan pada Partisi *Validation* dan *Test*", [2300, 950, 1000, 1000, 950, 950, 950, 926],
+    ["*Baseline*", "Partisi", "RMSLE", "R² (log)", "MAE", "RMSE", "WAPE", "SMAPE"], [
+      ["Station-Hour Median", "*Val*", n(B_MED.val.rmsle, 4), n(B_MED.val.r2_log, 4), n(B_MED.val.mae, 2), n(B_MED.val.rmse, 2), pct(B_MED.val.wape_pct), pct(B_MED.val.smape_pct)],
+      ["Station-Hour Median", "*Test*", n(B_MED.test.rmsle, 4), n(B_MED.test.r2_log, 4), n(B_MED.test.mae, 2), n(B_MED.test.rmse, 2), pct(B_MED.test.wape_pct), pct(B_MED.test.smape_pct)],
+      ["Seasonal Naive (168h)", "*Val*", n(B_NAIVE.val.rmsle, 4), n(B_NAIVE.val.r2_log, 4), n(B_NAIVE.val.mae, 2), n(B_NAIVE.val.rmse, 2), pct(B_NAIVE.val.wape_pct), pct(B_NAIVE.val.smape_pct)],
+      ["Seasonal Naive (168h)", "*Test*", n(B_NAIVE.test.rmsle, 4), n(B_NAIVE.test.r2_log, 4), n(B_NAIVE.test.mae, 2), n(B_NAIVE.test.rmse, 2), pct(B_NAIVE.test.wape_pct), pct(B_NAIVE.test.smape_pct)],
+    ], { numeric: [2, 3, 4, 5, 6, 7] }),
+
+  sub("2.4", "Perancangan dan *Tuning* Empat Model Lintas Keluarga"),
+  body(`Empat model dari tiga keluarga algoritma berbeda dibandingkan secara setara untuk memastikan peningkatan akurasi memang lahir dari kapasitas pemodelan yang tepat. Keluarga pertama adalah regresi linear terregularisasi L2 \`Ridge\` ${cite("sklearn")} dengan *one-hot encoding* untuk \`station_complex_id\`, \`borough\`, \`hour\`, dan \`day_of_week\` serta \`StandardScaler\` khusus pada fitur kontinu (di-*fit* semata-mata pada *Train*). Keluarga kedua adalah *Gradient Boosted Decision Trees* (GBDT) yang diwakili dua strategi pertumbuhan pohon berbeda, yakni \`LightGBM\` (*leaf-wise*, dukungan kategori bawaan untuk 428 stasiun pada CPU) ${cite("lgbm")} dan \`XGBoost\` (*depth-wise* metode \`hist\` dengan \`enable_categorical=True\` pada GPU Tesla T4) ${cite("xgb")}; keduanya tidak memerlukan penskalaan fitur karena sifat pohon yang *rank-invariant*.`),
+  body(`Keluarga ketiga adalah *deep learning* tabular \`PyTorch Entity-Embedding ResNet-MLP\` pada GPU Tesla T4 yang memetakan variabel kategori berkardinalitas tinggi ke vektor *embedding* terlatih ${cite("emb")} (\`station_complex_id\` 16 dimensi, \`hour\` 6 dimensi, \`day_of_week\` 3 dimensi, dan \`borough\` 3 dimensi), lalu menggabungkannya dengan fitur numerik terstandardisasi melalui dua blok residual (*LayerNorm*, aktivasi *SiLU*, *Dropout* 0,10, optimasi *AdamW*, dan *CosineAnnealingLR*). Variabel \`month\` sengaja tidak dimasukkan ke *one-hot encoding* pada \`Ridge\` maupun *embedding* diskrit pada \`PyTorch MLP\` karena bulan Oktober—Desember tidak muncul selama pelatihan Januari—September; musiman tahunan diwakili oleh pasangan siklikal kontinu \`month_sin\` dan \`month_cos\`. Konfigurasi terbaik tiap model berdasarkan *Validation RMSLE* tercantum pada ${tref()}, sedangkan kurva pembelajaran \`PyTorch MLP\` ditampilkan pada ${fref()}.`),
+  ...table("Konfigurasi Terbaik Hasil *Tuning* Berdasarkan *Validation RMSLE*", [1600, 950, 4476, 1000, 1000],
+    ["Model", "Skenario", "Konfigurasi Terbaik (*Grid* / *Early Stopping*)", "Val RMSLE", "Latih (dtk)"], [
+      ["`Ridge`", "A", "`alpha = 0,1`, solver `lsqr`, 474 fitur terenkode (OHE + scaler)", n(SA.Ridge.val.rmsle, 4), n(SA.Ridge.train_time_sec, 2)],
+      ["`LightGBM`", "A", "`num_leaves = 255`, `min_child_samples = 120`, `lr = 0,10`, iterasi terbaik 206", n(SA.LightGBM.val.rmsle, 4), n(SA.LightGBM.train_time_sec, 2)],
+      ["`XGBoost`", "A", "`max_depth = 10`, `min_child_weight = 80`, `lr = 0,08`, GPU `hist`, iterasi 160", n(SA.XGBoost.val.rmsle, 4), n(SA.XGBoost.train_time_sec, 2)],
+      ["`PyTorch_MLP`", "A", "`hidden = 256`, `lr = 1,5e-3`, 282.997 parameter, *epoch* terbaik 22", n(SA.PyTorch_MLP.val.rmsle, 4), n(SA.PyTorch_MLP.train_time_sec, 2)],
+      ["`Ridge`", "B", "`alpha = 0,1`, solver `lsqr`, 480 fitur terenkode (+ 6 fitur *lag*)", n(SB.Ridge.val.rmsle, 4), n(SB.Ridge.train_time_sec, 2)],
+      ["`LightGBM`", "B", "`num_leaves = 255`, `min_child_samples = 120`, `lr = 0,10`, iterasi terbaik 57", n(SB.LightGBM.val.rmsle, 4), n(SB.LightGBM.train_time_sec, 2)],
+      ["`XGBoost`", "B", "`max_depth = 10`, `min_child_weight = 80`, `lr = 0,08`, GPU `hist`, iterasi 66", n(SB.XGBoost.val.rmsle, 4), n(SB.XGBoost.train_time_sec, 2)],
+      ["`PyTorch_MLP`", "B", "`hidden = 128`, `lr = 2e-3`, 80.245 parameter, *epoch* terbaik 7", n(SB.PyTorch_MLP.val.rmsle, 4), n(SB.PyTorch_MLP.train_time_sec, 2)],
+    ], { numeric: [3, 4], fontSize: 17 }),
+  ...figure("fig_02_pytorch_learning_curves.png", "Kurva Pembelajaran *PyTorch Entity-Embedding MLP* pada Skenario A dan Skenario B", "Kurva train dan validation RMSLE PyTorch MLP", { widthIn: 5.5 }),
+  body(`Keberadaan fitur historis pada Skenario B mempercepat konvergensi seluruh model iteratif secara drastis: \`LightGBM\` cukup berhenti pada 57 pohon (dari 206 pohon di Skenario A), \`XGBoost\` berhenti pada 66 pohon (dari 160 pohon), dan \`PyTorch MLP\` sudah mencapai optimum validasi pada *epoch* ke-7 dengan arsitektur lebih ramping (80.245 parameter dibandingkan 282.997 parameter pada Skenario A).`),
+
+  sub("2.5", "Perbandingan Kinerja Model"),
+  body(`Evaluasi lengkap keempat model pada 403.604 baris *Test* (1 November—10 Desember 2026) untuk Skenario A dan Skenario B dirangkum pada ${tref()} dan divisualisasikan pada ${fref()}.`),
+  ...table("Perbandingan Evaluasi Keempat Model pada Data Uji (*Test*: 1 Nov—10 Des 2026)", [1450, 620, 920, 920, 880, 920, 880, 900, 770, 766],
+    ["Model", "Sken.", "Val RMSLE", "Test RMSLE", "R² (log)", "MAE", "RMSE", "WAPE", "Latih (dtk)", "Infer (dtk)"], [
+      ["`Ridge`", "A", n(SA.Ridge.val.rmsle, 4), n(SA.Ridge.test.rmsle, 4), n(SA.Ridge.test.r2_log, 4), n(SA.Ridge.test.mae, 2), n(SA.Ridge.test.rmse, 2), pct(SA.Ridge.test.wape_pct), n(SA.Ridge.train_time_sec, 2), n(SA.Ridge.infer_time_sec, 3)],
+      ["`LightGBM`", "A", n(SA.LightGBM.val.rmsle, 4), `**${n(SA.LightGBM.test.rmsle, 4)}**`, `**${n(SA.LightGBM.test.r2_log, 4)}**`, n(SA.LightGBM.test.mae, 2), n(SA.LightGBM.test.rmse, 2), pct(SA.LightGBM.test.wape_pct), n(SA.LightGBM.train_time_sec, 2), n(SA.LightGBM.infer_time_sec, 3)],
+      ["`XGBoost`", "A", `**${n(SA.XGBoost.val.rmsle, 4)}**`, n(SA.XGBoost.test.rmsle, 4), n(SA.XGBoost.test.r2_log, 4), `**${n(SA.XGBoost.test.mae, 2)}**`, `**${n(SA.XGBoost.test.rmse, 2)}**`, `**${pct(SA.XGBoost.test.wape_pct)}**`, n(SA.XGBoost.train_time_sec, 2), n(SA.XGBoost.infer_time_sec, 3)],
+      ["`PyTorch_MLP`", "A", n(SA.PyTorch_MLP.val.rmsle, 4), n(SA.PyTorch_MLP.test.rmsle, 4), n(SA.PyTorch_MLP.test.r2_log, 4), n(SA.PyTorch_MLP.test.mae, 2), n(SA.PyTorch_MLP.test.rmse, 2), pct(SA.PyTorch_MLP.test.wape_pct), n(SA.PyTorch_MLP.train_time_sec, 2), n(SA.PyTorch_MLP.infer_time_sec, 3)],
+      ["`Ridge`", "B", n(SB.Ridge.val.rmsle, 4), n(SB.Ridge.test.rmsle, 4), n(SB.Ridge.test.r2_log, 4), n(SB.Ridge.test.mae, 2), n(SB.Ridge.test.rmse, 2), pct(SB.Ridge.test.wape_pct), n(SB.Ridge.train_time_sec, 2), n(SB.Ridge.infer_time_sec, 3)],
+      ["`LightGBM`", "B", `**${n(SB.LightGBM.val.rmsle, 4)}**`, n(SB.LightGBM.test.rmsle, 4), n(SB.LightGBM.test.r2_log, 4), n(SB.LightGBM.test.mae, 2), n(SB.LightGBM.test.rmse, 2), pct(SB.LightGBM.test.wape_pct), n(SB.LightGBM.train_time_sec, 2), n(SB.LightGBM.infer_time_sec, 3)],
+      ["`XGBoost`", "B", n(SB.XGBoost.val.rmsle, 4), `**${n(SB.XGBoost.test.rmsle, 4)}**`, `**${n(SB.XGBoost.test.r2_log, 4)}**`, `**${n(SB.XGBoost.test.mae, 2)}**`, `**${n(SB.XGBoost.test.rmse, 2)}**`, `**${pct(SB.XGBoost.test.wape_pct)}**`, n(SB.XGBoost.train_time_sec, 2), n(SB.XGBoost.infer_time_sec, 3)],
+      ["`PyTorch_MLP`", "B", n(SB.PyTorch_MLP.val.rmsle, 4), n(SB.PyTorch_MLP.test.rmsle, 4), n(SB.PyTorch_MLP.test.r2_log, 4), n(SB.PyTorch_MLP.test.mae, 2), n(SB.PyTorch_MLP.test.rmse, 2), pct(SB.PyTorch_MLP.test.wape_pct), n(SB.PyTorch_MLP.train_time_sec, 2), n(SB.PyTorch_MLP.infer_time_sec, 3)],
+    ], { numeric: [2, 3, 4, 5, 6, 7, 8, 9], fontSize: 16 }),
+  ...figure("fig_01_model_comparison.png", "Perbandingan *Test RMSLE* dan *Test WAPE* Keempat Model pada Skenario A dan Skenario B", "Diagram batang perbandingan Test RMSLE dan WAPE 4 model", { widthIn: 5.5 }),
+  body(`Pada Skenario A tanpa fitur historis, \`Ridge\` tertinggal jauh dengan *Test RMSLE* ${n(SA.Ridge.test.rmsle, 4)} dan WAPE ${pct(SA.Ridge.test.wape_pct)} — bahkan di bawah *baseline* median jam-stasiun (${n(B_MED.test.rmsle, 4)}). Keterbatasan ini bersifat struktural karena regresi linear aditif hanya menjumlahkan efek utama stasiun, jam, dan hari secara terpisah sehingga tidak dapat memodelkan kurva jam berbeda antara stasiun perkantoran di Manhattan dan stasiun permukiman. Begitu beralih ke keluarga non-linear GBDT, galat langsung terpangkas hampir separuh: \`XGBoost\` unggul pada *Validation RMSLE* (${n(SA.XGBoost.val.rmsle, 4)}) serta memimpin di skala penumpang asli pada *Test* (MAE ${n(SA.XGBoost.test.mae, 2)}, WAPE ${pct(SA.XGBoost.test.wape_pct)}, latih hanya ${n(SA.XGBoost.train_time_sec, 2)} detik di GPU T4), sedangkan \`LightGBM\` unggul tipis 0,0010 pada *Test RMSLE* (${n(SA.LightGBM.test.rmsle, 4)} berbanding ${n(SA.XGBoost.test.rmsle, 4)}).`),
+  body(`Pada Skenario B dengan fitur *lag* kausal, seluruh keluarga model mengalami perbaikan tajam. Lompatan terbesar terjadi pada \`Ridge\` yang memangkas *Test RMSLE* sebesar ${pct(ridgeDropPct, 1)} (${n(SA.Ridge.test.rmsle, 4)} menjadi ${n(SB.Ridge.test.rmsle, 4)}) dan WAPE ke ${pct(SB.Ridge.test.wape_pct)} hanya dalam ${n(SB.Ridge.train_time_sec, 2)} detik pelatihan karena fitur historis per stasiun-jam secara implisit sudah memuat interaksi lokasi dan waktu. Di tingkat teratas, \`LightGBM\` meraih *Validation RMSLE* terendah (${n(SB.LightGBM.val.rmsle, 4)}) dan *Test WAPE* ${pct(SB.LightGBM.test.wape_pct)}, sedangkan \`XGBoost\` menyapu seluruh tujuh metrik pada data uji tahanan (*Test RMSLE* ${n(SB.XGBoost.test.rmsle, 4)}, R² (log) ${n(SB.XGBoost.test.r2_log, 4)}, MAE ${n(SB.XGBoost.test.mae, 2)}, RMSE ${n(SB.XGBoost.test.rmse, 2)}, WAPE ${pct(SB.XGBoost.test.wape_pct)}, SMAPE ${pct(SB.XGBoost.test.smape_pct)}) sekaligus memangkas galat *Seasonal Naive* sebesar ${pct(rmsleDropNaivePct, 1)} dengan kecepatan latih 4,3 kali lebih cepat dari \`LightGBM\` CPU (${n(SB.XGBoost.train_time_sec, 2)} detik berbanding ${n(SB.LightGBM.train_time_sec, 2)} detik).`),
+  body(`Temuan metodologis menarik juga muncul pada \`PyTorch MLP\`. Pada bulan validasi Oktober, kinerjanya nyaris menyamai GBDT (*Val RMSLE* ${n(SA.PyTorch_MLP.val.rmsle, 4)} pada A dan ${n(SB.PyTorch_MLP.val.rmsle, 4)} pada B), namun saat diuji pada November—Desember galatnya melebar lebih cepat (*Test RMSLE* ${n(SA.PyTorch_MLP.test.rmsle, 4)} pada A dan ${n(SB.PyTorch_MLP.test.rmsle, 4)} pada B). Karena data latih hanya mencakup sembilan bulan (tiga perempat siklus tahunan), jaringan saraf yang mengekstrapolasi gelombang mulus \`month_sin\`/\`month_cos\` ke kuadran keempat mengalami pergeseran halus, sedangkan pohon keputusan pada GBDT secara alami menahan nilai pada batas daun terakhir (*piecewise-constant clamping*), sejalan dengan temuan literatur keunggulan model berbasis pohon pada data tabular ${cite("grinsztajn")}.`),
+
+  sub("2.6", "Uji Ablasi dan Diagnostik Keputusan Desain"),
+  body(`Tiga eksperimen kontrol dijalankan pada kondisi terkendali untuk menguji keputusan prapemrosesan dan representasi fitur. Pertama, \`LightGBM\` Skenario A dilatih langsung pada \`ridership\` mentah dengan *hyperparameter* identik lalu dibandingkan terhadap target \`log1p(ridership)\`. Kedua, \`LightGBM\` Skenario A dilatih ulang tanpa kolom \`is_us_holiday\` untuk mengukur kontribusi indikator hari libur federal baik pada seluruh data uji maupun khusus pada ${n(AB_HOL.n_holiday_test_rows)} baris hari libur federal di periode *Test* (*Veterans Day* dan *Thanksgiving*). Ketiga, diagnostik pada \`PyTorch MLP\` membandingkan percobaan awal yang memakai *embedding* diskrit \`nn.Embedding(12, 4)\` untuk variabel \`month\` terhadap konfigurasi final yang hanya menggunakan harmonik siklikal \`month_sin\`/\`month_cos\`. Hasil seluruh uji tercantum pada ${tref()}.`),
+  ...table("Hasil Uji Ablasi dan Diagnostik Keputusan Desain pada Data Uji (*Test*)", [3300, 1100, 1100, 1100, 1200, 1226],
+    ["Skenario Kontrol / Variasi", "RMSLE", "R² (log)", "MAE", "WAPE", "SMAPE"], [
+      ["Ablasi 1 — `LightGBM` A target `ridership` mentah", n(AB_TT.train_on_raw_ridership.rmsle, 4), n(AB_TT.train_on_raw_ridership.r2_log, 4), n(AB_TT.train_on_raw_ridership.mae, 2), pct(AB_TT.train_on_raw_ridership.wape_pct), pct(AB_TT.train_on_raw_ridership.smape_pct)],
+      ["Ablasi 1 — `LightGBM` A target `log1p(ridership)`", `**${n(AB_TT.train_on_log_ridership.rmsle, 4)}**`, `**${n(AB_TT.train_on_log_ridership.r2_log, 4)}**`, n(AB_TT.train_on_log_ridership.mae, 2), pct(AB_TT.train_on_log_ridership.wape_pct), `**${pct(AB_TT.train_on_log_ridership.smape_pct)}**`],
+      ["Ablasi 2 — Seluruh *Test* tanpa `is_us_holiday`", n(AB_HOL.all_test_without_holiday.rmsle, 4), n(AB_HOL.all_test_without_holiday.r2_log, 4), n(AB_HOL.all_test_without_holiday.mae, 2), pct(AB_HOL.all_test_without_holiday.wape_pct), pct(AB_HOL.all_test_without_holiday.smape_pct)],
+      ["Ablasi 2 — Seluruh *Test* dengan `is_us_holiday`", `**${n(AB_HOL.all_test_with_holiday.rmsle, 4)}**`, `**${n(AB_HOL.all_test_with_holiday.r2_log, 4)}**`, `**${n(AB_HOL.all_test_with_holiday.mae, 2)}**`, `**${pct(AB_HOL.all_test_with_holiday.wape_pct)}**`, `**${pct(AB_HOL.all_test_with_holiday.smape_pct)}**`],
+      ["Ablasi 2 — Khusus 2 hari libur *Test* tanpa fitur", n(AB_HOL.holidays_only_without_feature.rmsle, 4), n(AB_HOL.holidays_only_without_feature.r2_log, 4), n(AB_HOL.holidays_only_without_feature.mae, 2), pct(AB_HOL.holidays_only_without_feature.wape_pct), pct(AB_HOL.holidays_only_without_feature.smape_pct)],
+      ["Ablasi 2 — Khusus 2 hari libur *Test* dengan fitur", `**${n(AB_HOL.holidays_only_with_feature.rmsle, 4)}**`, `**${n(AB_HOL.holidays_only_with_feature.r2_log, 4)}**`, `**${n(AB_HOL.holidays_only_with_feature.mae, 2)}**`, `**${pct(AB_HOL.holidays_only_with_feature.wape_pct)}**`, `**${pct(AB_HOL.holidays_only_with_feature.smape_pct)}**`],
+      ["Diagnostik 3 — `PyTorch MLP` A dengan `emb_mo` OOV", n(AB_OOV.A_with_oov_month_emb.rmsle, 4), n(AB_OOV.A_with_oov_month_emb.r2_log, 4), n(AB_OOV.A_with_oov_month_emb.mae, 2), pct(AB_OOV.A_with_oov_month_emb.wape_pct), pct(AB_OOV.A_with_oov_month_emb.smape_pct)],
+      ["Diagnostik 3 — `PyTorch MLP` A tanpa `emb_mo`", `**${n(AB_OOV.A_fixed_cyclical_month.rmsle, 4)}**`, `**${n(AB_OOV.A_fixed_cyclical_month.r2_log, 4)}**`, `**${n(AB_OOV.A_fixed_cyclical_month.mae, 2)}**`, `**${pct(AB_OOV.A_fixed_cyclical_month.wape_pct)}**`, `**${pct(AB_OOV.A_fixed_cyclical_month.smape_pct)}**`],
+      ["Diagnostik 3 — `PyTorch MLP` B dengan `emb_mo` OOV", n(AB_OOV.B_with_oov_month_emb.rmsle, 4), n(AB_OOV.B_with_oov_month_emb.r2_log, 4), n(AB_OOV.B_with_oov_month_emb.mae, 2), pct(AB_OOV.B_with_oov_month_emb.wape_pct), pct(AB_OOV.B_with_oov_month_emb.smape_pct)],
+      ["Diagnostik 3 — `PyTorch MLP` B tanpa `emb_mo`", `**${n(AB_OOV.B_fixed_cyclical_month.rmsle, 4)}**`, `**${n(AB_OOV.B_fixed_cyclical_month.r2_log, 4)}**`, `**${n(AB_OOV.B_fixed_cyclical_month.mae, 2)}**`, `**${pct(AB_OOV.B_fixed_cyclical_month.wape_pct)}**`, `**${pct(AB_OOV.B_fixed_cyclical_month.smape_pct)}**`],
+    ], { numeric: [1, 2, 3, 4, 5], fontSize: 16 }),
+  body(`Ketiga hasil kontrol menegaskan validitas rancangan. Pertama, melatih pada \`log1p(ridership)\` memangkas *Test RMSLE* sebesar ${pct(logDropPct, 1)} (${n(AB_TT.train_on_raw_ridership.rmsle, 4)} menjadi ${n(AB_TT.train_on_log_ridership.rmsle, 4)}) dan SMAPE sebesar ${n(AB_TT.train_on_raw_ridership.smape_pct - AB_TT.train_on_log_ridership.smape_pct, 2)} poin persentase dengan selisih WAPE agregat hanya 0,17 poin persentase; pelatihan pada skala mentah mengorbankan akurasi relatif ratusan stasiun kecil demi mengejar gradien beberapa hub besar. Kedua, satu kolom \`is_us_holiday\` memangkas *Test RMSLE* khusus hari libur sebesar ${pct(holDropPct, 1)}, menurunkan WAPE hari libur sebesar ${n(wapeHolDiff, 2)} poin persentase (${pct(AB_HOL.holidays_only_without_feature.wape_pct)} menjadi ${pct(AB_HOL.holidays_only_with_feature.wape_pct)}), serta menaikkan R² skala asli hari libur lebih dari tiga kali lipat (${n(AB_HOL.holidays_only_without_feature.r2_raw, 4)} menjadi ${n(AB_HOL.holidays_only_with_feature.r2_raw, 4)}). Ketiga, menghapus *embedding* diskrit bulan yang *out-of-vocabulary* memperbaiki *Test RMSLE* \`PyTorch MLP\` Skenario A dari ${n(AB_OOV.A_with_oov_month_emb.rmsle, 4)} menjadi ${n(AB_OOV.A_fixed_cyclical_month.rmsle, 4)} dan memangkas *Test WAPE* Skenario B dari ${pct(AB_OOV.B_with_oov_month_emb.wape_pct)} ke ${pct(AB_OOV.B_fixed_cyclical_month.wape_pct)} karena vektor bulan 10—12 tidak lagi berisi bobot acak tak terlatih.`),
+
+  sub("2.7", "Interpretabilitas Model dengan Nilai TreeSHAP"),
+  body(`Untuk memastikan model tidak bekerja sebagai kotak hitam, dihitung kontribusi fitur exact TreeSHAP bawaan \`LightGBM\` ${cite("treeshap")} pada 10.000 sampel acak data *Test* untuk kedua skenario, seperti terlihat pada ${fref()}.`),
+  ...figure("fig_03_shap_importance.png", "Sepuluh Fitur Teratas Menurut Mean |SHAP| pada *LightGBM* Skenario A dan Skenario B", "Grafik batang horizontal TreeSHAP Skenario A vs B", { widthIn: 5.5 }),
+  body(`Pergeseran struktur fitur antara kedua skenario sangat jelas dan mudah dijelaskan secara domain. Pada Skenario A, prediksi didominasi oleh identitas kompleks stasiun (\`station_complex_id\`, mean |SHAP| ${n(SHAP_A.station_complex_id, 3)}) dan jam harian (\`hour\` ${n(SHAP_A.hour, 3)}, \`hour_cos\` ${n(SHAP_A.hour_cos, 3)}, \`hour_sin\` ${n(SHAP_A.hour_sin, 3)}), diikuti \`day_of_week\` (${n(SHAP_A.day_of_week, 3)}). Fitur spasial kasar seperti \`borough\`, \`latitude\`, dan \`longitude\` hanya menyumbang ${n(SHAP_A.longitude, 3)}—${n(SHAP_A.borough, 3)} karena identitas unik stasiun sudah memotret skala setiap lokasi jauh lebih presisi.`),
+  body(`Sebaliknya pada Skenario B, empat fitur historis langsung menempati empat besar: \`roll_4w_same_dow_hour\` (${n(SHAP_B.roll_4w_same_dow_hour, 3)}), \`lag_168h\` (${n(SHAP_B.lag_168h, 3)}), \`lag_24h\` (${n(SHAP_B.lag_24h, 3)}), dan \`roll_7d_same_hour\` (${n(SHAP_B.roll_7d_same_hour, 3)}). Karena keempatnya secara inheren sudah membawa skala masing-masing stasiun dan jamnya, kontribusi langsung \`station_complex_id\` menyusut ke ${n(SHAP_B.station_complex_id, 3)} dan \`hour\` ke ${n(SHAP_B.hour, 3)}, sementara \`day_of_week\` (${n(SHAP_B.day_of_week, 3)}) dan \`is_us_holiday\` (${n(SHAP_B.is_us_holiday, 3)}) berperan penting sebagai pengoreksi saat hari target berbeda jenis dari hari kemarin.`),
+
+  sub("2.8", "Analisis Galat Mendalam pada Data Uji Tahanan"),
+  body(`Agar analisis galat bebas dari bias seleksi *post-hoc*, model yang dibedah pada bagian ini adalah pemenang berdasarkan *Validation RMSLE* di tiap skenario, yaitu \`XGBoost\` untuk Skenario A dan \`LightGBM\` untuk Skenario B. Sebaran nilai aktual versus prediksi serta distribusi residual logaritmik pada ${fref()} memperlihatkan bahwa prediksi mengikuti garis identitas sepanjang rentang 0—10 dengan residual simetris berpusat sangat dekat dengan nol (rata-rata +0,028, simpangan baku 0,314).`),
+  ...figure("fig_04_actual_vs_pred_residuals.png", "Sebaran Nilai Aktual terhadap Prediksi dan Distribusi Residual Logaritmik (*LightGBM* Skenario B)", "Scatter aktual vs prediksi dan histogram residual logaritmik", { widthIn: 5.5 }),
+  body(`Profil galat menurut jam dan deret total penumpang harian sepanjang 40 hari *Test* disajikan pada ${fref()}, diikuti rincian menurut kategori hari dan *borough* pada ${fref(2)} serta ${tref()}.`),
+  ...figure("fig_05_error_by_hour_and_daily_test.png", "Profil *Test WAPE* menurut Jam Harian dan Deret Total Penumpang Harian (Nov—10 Des 2026)", "Grafik WAPE per jam dan deret waktu harian periode Test", { widthIn: 5.5 }),
+  ...figure("fig_06_error_by_daycat_borough.png", "Perbandingan *Test WAPE* menurut Kategori Hari dan *Borough*", "Diagram batang WAPE per kategori hari dan borough", { widthIn: 5.5 }),
+  ...table("Ringkasan Galat Data Uji menurut Kategori Hari, *Borough*, dan Tingkat *Hub*", [2400, 1050, 950, 1150, 1150, 1150, 1176],
+    ["Segmen Uji", "Baris", "Rerata Aktual", "RMSLE (A)", "WAPE (A)", "RMSLE (B)", "WAPE (B)"], [
+      ["Hari kerja reguler", n(EA.by_day_category["Regular Weekday"].rows), n(EA.by_day_category["Regular Weekday"].mean_actual, 1), n(EA.by_day_category["Regular Weekday"].A.rmsle, 4), pct(EA.by_day_category["Regular Weekday"].A.wape_pct), n(EA.by_day_category["Regular Weekday"].B.rmsle, 4), pct(EA.by_day_category["Regular Weekday"].B.wape_pct)],
+      ["Akhir pekan", n(EA.by_day_category["Weekend"].rows), n(EA.by_day_category["Weekend"].mean_actual, 1), n(EA.by_day_category["Weekend"].A.rmsle, 4), pct(EA.by_day_category["Weekend"].A.wape_pct), n(EA.by_day_category["Weekend"].B.rmsle, 4), pct(EA.by_day_category["Weekend"].B.wape_pct)],
+      ["Hari libur federal AS", n(EA.by_day_category["US Federal Holiday"].rows), n(EA.by_day_category["US Federal Holiday"].mean_actual, 1), n(EA.by_day_category["US Federal Holiday"].A.rmsle, 4), pct(EA.by_day_category["US Federal Holiday"].A.wape_pct), n(EA.by_day_category["US Federal Holiday"].B.rmsle, 4), pct(EA.by_day_category["US Federal Holiday"].B.wape_pct)],
+      ["Manhattan", n(EA.by_borough.Manhattan.rows), n(EA.by_borough.Manhattan.mean_actual, 1), n(EA.by_borough.Manhattan.A.rmsle, 4), pct(EA.by_borough.Manhattan.A.wape_pct), n(EA.by_borough.Manhattan.B.rmsle, 4), pct(EA.by_borough.Manhattan.B.wape_pct)],
+      ["Brooklyn", n(EA.by_borough.Brooklyn.rows), n(EA.by_borough.Brooklyn.mean_actual, 1), n(EA.by_borough.Brooklyn.A.rmsle, 4), pct(EA.by_borough.Brooklyn.A.wape_pct), n(EA.by_borough.Brooklyn.B.rmsle, 4), pct(EA.by_borough.Brooklyn.B.wape_pct)],
+      ["Queens", n(EA.by_borough.Queens.rows), n(EA.by_borough.Queens.mean_actual, 1), n(EA.by_borough.Queens.A.rmsle, 4), pct(EA.by_borough.Queens.A.wape_pct), n(EA.by_borough.Queens.B.rmsle, 4), pct(EA.by_borough.Queens.B.wape_pct)],
+      ["Bronx", n(EA.by_borough.Bronx.rows), n(EA.by_borough.Bronx.mean_actual, 1), n(EA.by_borough.Bronx.A.rmsle, 4), pct(EA.by_borough.Bronx.A.wape_pct), n(EA.by_borough.Bronx.B.rmsle, 4), pct(EA.by_borough.Bronx.B.wape_pct)],
+      ["Staten Island", n(EA.by_borough["Staten Island"].rows), n(EA.by_borough["Staten Island"].mean_actual, 1), n(EA.by_borough["Staten Island"].A.rmsle, 4), pct(EA.by_borough["Staten Island"].A.wape_pct), n(EA.by_borough["Staten Island"].B.rmsle, 4), pct(EA.by_borough["Staten Island"].B.wape_pct)],
+      ["*Top 10 Hubs*", n(EA.by_hub_tier["Top 10 Hubs"].rows), n(EA.by_hub_tier["Top 10 Hubs"].mean_actual, 1), n(EA.by_hub_tier["Top 10 Hubs"].A.rmsle, 4), pct(EA.by_hub_tier["Top 10 Hubs"].A.wape_pct), n(EA.by_hub_tier["Top 10 Hubs"].B.rmsle, 4), pct(EA.by_hub_tier["Top 10 Hubs"].B.wape_pct)],
+      ["418 kompleks lainnya", n(EA.by_hub_tier["Other 418 Complexes"].rows), n(EA.by_hub_tier["Other 418 Complexes"].mean_actual, 1), n(EA.by_hub_tier["Other 418 Complexes"].A.rmsle, 4), pct(EA.by_hub_tier["Other 418 Complexes"].A.wape_pct), n(EA.by_hub_tier["Other 418 Complexes"].B.rmsle, 4), pct(EA.by_hub_tier["Other 418 Complexes"].B.wape_pct)],
+    ], { numeric: [1, 2, 3, 4, 5, 6], fontSize: 16 }),
+  body(`Pada hari kerja reguler (68% seluruh baris uji), model Skenario B mencatat kinerja sangat presisi dengan RMSLE ${n(EA.by_day_category["Regular Weekday"].B.rmsle, 4)}, R² (log) ${n(EA.by_day_category["Regular Weekday"].B.r2_log, 4)}, dan WAPE ${pct(EA.by_day_category["Regular Weekday"].B.wape_pct)} — bahkan turun hingga 7,67%—7,93% pada hari kerja normal di luar pekan Thanksgiving seperti 10 November dan 8—9 Desember. Menurut jam, WAPE terendah berada pada jam komuter 05.00—15.00 (${pct(EA.by_hour["6"].wape_B)}—${pct(EA.by_hour["8"].wape_B)}), sedangkan puncak WAPE muncul pada dini hari pukul 00.00—03.00 (${pct(EA.by_hour["0"].wape_B)}—${pct(EA.by_hour["2"].wape_B)}) ketika rata-rata volume hanya 20—82 penumpang per stasiun. Seluruh lima *borough* membaik konsisten dari Skenario A ke B dengan WAPE terendah di Queens (${pct(EA.by_borough.Queens.B.wape_pct)}) dan Bronx (${pct(EA.by_borough.Bronx.B.wape_pct)}).`),
+  body(`Sumber galat terbesar pada seluruh periode uji terungkap secara jelas lewat penelusuran delapan hari *Test* terberat pada ${tref()}.`),
+  ...table("Delapan Hari Data Uji dengan *WAPE* Skenario B Tertinggi", [1450, 1250, 1250, 1000, 1000, 3076],
+    ["Tanggal", "Aktual", "Pred. B", "WAPE A", "WAPE B", "Keterangan Peristiwa Kalender"],
+    EA.worst_test_days.map((d) => [
+      dateId(d.date), n(d.actual_sum), n(d.pred_B_sum), pct(d.wape_A), pct(d.wape_B), DAY_NOTES[d.date] || "—",
+    ]), { numeric: [1, 2, 3, 4], fontSize: 16 }),
+  body("Penelusuran tersebut memperlihatkan empat dinamika dunia nyata. Pertama, heterogenitas hari libur: satu kolom biner `is_us_holiday` menyatukan *Thanksgiving Day* (26 November, aktual 1,28 juta penumpang, penutupan hampir total) dengan *Veterans Day* (11 November, aktual 4,02 juta penumpang, mayoritas pekerja swasta tetap berangkat), sehingga model memilih nilai kompromi sekitar 2,8—3,4 juta dan meleset ke atas pada *Thanksgiving* (WAPE 152,71%) sekaligus meleset ke bawah pada *Veterans Day* (19,49%). Kedua, pada *Black Friday* (27 November, aktual 2,81 juta, bukan hari libur federal), model Skenario A memprediksi hari Jumat normal (4,00 juta, WAPE 49,36%), sedangkan model Skenario B tertolong oleh `lag_24h` dari *Thanksgiving* sehingga memangkas WAPE hampir separuh ke 28,99%. Ketiga, pada 3 Desember (tepat tujuh hari pasca-*Thanksgiving*, aktual 4,67 juta), efek gema (*lag echo*) dari `lag_168h` yang menunjuk ke hari *Thanksgiving* sempat menarik prediksi Skenario B turun ke 4,17 juta (WAPE 17,63% berbanding Skenario A 11,61%) sebelum pulih ke 7,90%—7,93% pada pekan berikutnya. Keempat, lonjakan 1 November (Minggu, aktual 3,02 juta berbanding Minggu biasa 2,2—2,3 juta) bersumber dari arus peserta dan penonton *NYC Marathon* yang tidak tercatat dalam kalender hari libur federal."),
+
+  bab("III", "PENUTUP"),
+  sub("3.1", "Kesimpulan"),
+  body("Berdasarkan seluruh rangkaian eksperimen pada 3.465.858 observasi jam-stasiun tahun 2026 di Google Colab GPU Tesla T4, keempat rumusan masalah dapat dijawab sebagai berikut."),
+  ...numbered([
+    `Model non-linear berbasis pohon (\`XGBoost\` dan \`LightGBM\`) jauh mengungguli regresi linear \`Ridge\` pada Skenario A maupun kedua *baseline* tanpa pelatihan. Pada Skenario B, \`XGBoost\` mencatat kinerja uji terbaik di seluruh tujuh metrik (*Test RMSLE* ${n(SB.XGBoost.test.rmsle, 4)}, R² (log) ${n(SB.XGBoost.test.r2_log, 4)}, MAE ${n(SB.XGBoost.test.mae, 2)}, RMSE ${n(SB.XGBoost.test.rmse, 2)}, WAPE ${pct(SB.XGBoost.test.wape_pct)}), memangkas galat *Seasonal Naive 168h* sebesar ${pct(rmsleDropNaivePct, 1)}.`,
+    `Penambahan fitur historis kausal (Skenario B) menurunkan galat secara konsisten di seluruh keluarga model: *Test RMSLE* \`XGBoost\` turun dari ${n(SA.XGBoost.test.rmsle, 4)} menjadi ${n(SB.XGBoost.test.rmsle, 4)} (WAPE ${pct(SA.XGBoost.test.wape_pct)} ke ${pct(SB.XGBoost.test.wape_pct)}), \`LightGBM\` dari ${n(SA.LightGBM.test.rmsle, 4)} menjadi ${n(SB.LightGBM.test.rmsle, 4)}, dan \`Ridge\` turun sebesar ${pct(ridgeDropPct, 1)} dari ${n(SA.Ridge.test.rmsle, 4)} menjadi ${n(SB.Ridge.test.rmsle, 4)}.`,
+    `Ketiga keputusan desain utama terbukti sahih melalui eksperimen ablasi: target \`log1p(ridership)\` menurunkan *Test RMSLE* sebesar ${pct(logDropPct, 1)} tanpa mengorbankan WAPE agregat secara berarti; fitur \`is_us_holiday\` memangkas WAPE hari libur sebesar ${n(wapeHolDiff, 2)} poin persentase dan menaikkan R² skala asli hari libur lebih dari tiga kali lipat; serta penghapusan *embedding* bulan diskrit memperbaiki *Test WAPE* \`PyTorch MLP\` Skenario B dari ${pct(AB_OOV.B_with_oov_month_emb.wape_pct)} menjadi ${pct(AB_OOV.B_fixed_cyclical_month.wape_pct)}.`,
+    `Nilai exact TreeSHAP membuktikan pergeseran penentu utama dari \`station_complex_id\` (${n(SHAP_A.station_complex_id, 3)}) dan \`hour\` (${n(SHAP_A.hour, 3)}) di Skenario A ke empat fitur historis (\`roll_4w_same_dow_hour\` ${n(SHAP_B.roll_4w_same_dow_hour, 3)}, \`lag_168h\` ${n(SHAP_B.lag_168h, 3)}, \`lag_24h\` ${n(SHAP_B.lag_24h, 3)}, \`roll_7d_same_hour\` ${n(SHAP_B.roll_7d_same_hour, 3)}) di Skenario B. Galat tersisa terbesar tidak bersumber dari kelemahan model pada hari normal (WAPE hari kerja reguler hanya ${pct(EA.by_day_category["Regular Weekday"].B.wape_pct)}), melainkan dari heterogenitas hari libur (*Thanksgiving* vs *Veterans Day*), hari jembatan (*Black Friday*), acara besar kota (*NYC Marathon*), serta efek gema \`lag_168h\` satu pekan setelah hari libur besar.`,
+  ]),
+
+  sub("3.2", "Saran dan Rekomendasi Implementasi"),
+  body("Untuk penerapan operasional, `XGBoost` Skenario B direkomendasikan sebagai model utama peramalan jangka pendek (1—24 jam ke depan) karena menggabungkan akurasi uji tertinggi pada ketujuh metrik dengan waktu latih hanya 10,27 detik dan inferensi 0,164 detik pada GPU Tesla T4. Untuk perencanaan kapasitas jangka panjang beberapa pekan ke depan tanpa data *lag* terbaru, `XGBoost` Skenario A (WAPE 17,08%, MAE 63,63) atau `LightGBM` Skenario A (RMSLE 0,3733) menjadi pilihan terbaik, sedangkan `Ridge` Skenario B (WAPE 16,14%, inferensi 0,021 detik di CPU) layak dipertimbangkan pada lingkungan berlatensi ultra-rendah tanpa GPU."),
+  body("Peningkatan akurasi paling berdampak pada tahap pengembangan selanjutnya bukan berasal dari arsitektur yang lebih rumit, melainkan pengayaan fitur eksternal yang langsung menjawab sumber galat pada subbab 2.8. Fitur prioritas mencakup pemisahan tingkat hari libur (libur penutupan penuh seperti *Thanksgiving* dan Natal dibandingkan libur federal parsial seperti *Veterans Day*), indikator hari jembatan (*Black Friday* dan malam hari raya), kalender acara besar kota (*NYC Marathon*, konser stadion, dan hari pemilu), data cuaca per jam (curah hujan, salju, dan suhu), serta indikator apakah `lag_168h` jatuh pada hari libur besar agar model dapat meredam efek gema sepekan pasca-hari libur."),
+];
+
+const reference = (no, text) => new Paragraph({
+  children: [new TextRun({ text: `[${no}]`, size: 22 }), new TextRun({ children: [new Tab()], size: 22 }), ...runs(text, { size: 22 })],
+  alignment: AlignmentType.LEFT, tabStops: [{ type: TabStopType.LEFT, position: 567 }],
+  indent: { left: 567, hanging: 567 }, spacing: { after: 55, line: 245 },
+});
+const uncited = Object.keys(SOURCES).filter((k) => !cited.includes(k));
+if (uncited.length) throw new Error(`sources never cited: ${uncited.join(", ")}`);
+content.push(unnumbered("DAFTAR PUSTAKA"), ...cited.map((k, i) => reference(i + 1, SOURCES[k])));
+
+// ---------- Table of contents ----------
+fs.mkdirSync(AUX_DIR, { recursive: true });
+fs.writeFileSync(path.join(AUX_DIR, "toc_entries.json"), JSON.stringify(toc, null, 2));
+fs.writeFileSync(path.join(AUX_DIR, "table_checks.json"), JSON.stringify(tableChecks, null, 2));
+const tocPage = [
+  new Paragraph({
+    alignment: AlignmentType.CENTER, spacing: { after: 360 },
+    children: [new TextRun({ text: "DAFTAR ISI", bold: true, size: 28 })],
+  }),
+  ...toc.map((e) => new Paragraph({
+    tabStops: [{ type: TabStopType.RIGHT, position: CONTENT_W, leader: LeaderType.DOT }],
+    indent: { left: [0, 567, 1134][e.level] },
+    spacing: { before: e.level ? 0 : 120, after: 40, line: 276 },
+    children: [new InternalHyperlink({
+      anchor: e.anchor,
+      children: [
+        ...runs(e.text, { bold: e.level === 0 || undefined }),
+        new TextRun({ children: [new Tab(), TOC_PAGES[e.text] || "0"], bold: e.level === 0 || undefined }),
+      ],
+    })],
+  })),
+];
+
+const pageFooter = () => new Footer({
+  children: [new Paragraph({
+    alignment: AlignmentType.CENTER,
+    children: [new TextRun({ children: [PageNumber.CURRENT], size: 22 })],
+  })],
+});
+
+const doc = new Document({
+  creator: "Kelompok Data Sains dan Analisis",
+  title: "Pemodelan Prediktif Penumpang Subway New York City per Jam, Tahun 2026",
+  styles: {
+    default: { document: { run: { font: FONT, size: 24 } } },
+    paragraphStyles: [
+      {
+        id: "Heading1", name: "Heading 1", basedOn: "Normal", next: "Normal", quickFormat: true,
+        run: { font: FONT, size: 28, bold: true, color: "000000" },
+        paragraph: { alignment: AlignmentType.CENTER, spacing: { before: 0, after: 480, line: LINE }, keepNext: true, outlineLevel: 0 },
+      },
+      {
+        id: "Heading2", name: "Heading 2", basedOn: "Normal", next: "Normal", quickFormat: true,
+        run: { font: FONT, size: 24, bold: true, color: "000000" },
+        paragraph: { spacing: { before: 240, after: 120, line: LINE }, keepNext: true, outlineLevel: 1 },
+      },
+      {
+        id: "Heading3", name: "Heading 3", basedOn: "Normal", next: "Normal", quickFormat: true,
+        run: { font: FONT, size: 24, bold: true, italics: false, color: "000000" },
+        paragraph: { spacing: { before: 180, after: 100, line: LINE }, keepNext: true, outlineLevel: 2 },
+      },
+    ],
+  },
+  numbering: {
+    config: [{
+      reference: "numbers",
+      levels: [{
+        level: 0, format: LevelFormat.DECIMAL, text: "%1.", alignment: AlignmentType.LEFT,
+        style: { paragraph: { indent: { left: 720, hanging: 360 } } },
+      }],
+    }],
+  },
+  sections: [
+    { properties: { page: { size: PAGE, margin: MARGIN } }, children: cover },
+    {
+      properties: { type: SectionType.NEXT_PAGE, page: { size: PAGE, margin: MARGIN, pageNumbers: { start: 1, formatType: NumberFormat.LOWER_ROMAN } } },
+      footers: { default: pageFooter() }, children: tocPage,
+    },
+    {
+      properties: { type: SectionType.NEXT_PAGE, page: { size: PAGE, margin: MARGIN, pageNumbers: { start: 1, formatType: NumberFormat.DECIMAL } } },
+      footers: { default: pageFooter() }, children: content.flat(),
+    },
+  ],
+});
+
+Packer.toBuffer(doc).then((buf) => {
+  fs.writeFileSync(OUT, buf);
+  console.log(`wrote ${OUT} (${buf.length} bytes)`);
+});

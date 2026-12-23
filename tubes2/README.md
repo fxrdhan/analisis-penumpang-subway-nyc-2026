@@ -12,6 +12,9 @@ Subfolder ini berisi seluruh kode, *notebook*, hasil eksperimen, grafik, dan dok
 | `scripts/01_ingest_station_hour.py` | Skrip ingesti terkunci *header* `Last-Modified` (`18 Dec 2026`), rekonsiliasi 344/344 hari terhadap server MTA, dan penyimpanan Parquet. |
 | `scripts/02_train_and_evaluate.py` | Skrip *end-to-end* untuk rekayasa fitur Skenario A & B, *chronological split*, *tuning* 4 model, 3 uji ablasi/diagnostik, exact TreeSHAP, dan 6 grafik. |
 | `scripts/03_build_notebook.py` | Skrip pembangun `.ipynb` dan `.py` dari keluaran JSON dan gambar terverifikasi. |
+| `scripts/build_report_tubes2.js` | Pembangun laporan akademik DOCX berformat Universitas Telkom (berbasis data JSON). |
+| `scripts/make_report_tubes2.py` | Skrip kompilasi dua-pass DOCX → PDF (Daftar Isi otomatis dan cek tabel bebas terpotong). |
+| `laporan/Laporan_Tugas_Besar_UAS_...{docx,pdf}` | Laporan resmi Tugas Besar UAS (21 halaman, 9 tabel, 6 grafik, 12 referensi IEEE). |
 | `results/ingestion_meta.json` | Metadata rekonsiliasi dan statistik data mentah hasil ingesti. |
 | `results/modeling_results.json` | Seluruh metrik *Val*/*Test*, log *tuning*, hasil ablasi, nilai SHAP, dan rekap harian 40 hari *Test*. |
 | `results/figures/fig_01..fig_06.png` | Enam grafik resolusi tinggi hasil eksekusi Colab. |
