@@ -14,7 +14,7 @@ Subfolder ini berisi seluruh kode, *notebook*, hasil eksperimen, grafik, dan dok
 | `scripts/03_build_notebook.py` | Skrip pembangun `.ipynb` dan `.py` dari keluaran JSON dan gambar terverifikasi. |
 | `scripts/build_report_tubes2.js` | Pembangun laporan akademik DOCX berformat Universitas Telkom (berbasis data JSON). |
 | `scripts/make_report_tubes2.py` | Skrip kompilasi dua-pass DOCX → PDF (Daftar Isi otomatis dan cek tabel bebas terpotong). |
-| `laporan/Laporan_Tugas_Besar_UAS_...{docx,pdf}` | Laporan resmi Tugas Besar UAS (21 halaman, 9 tabel, 6 grafik, 12 referensi IEEE). |
+| `laporan/Laporan_Tugas_Besar_UAS_...{docx,pdf}` | Laporan resmi Tugas Besar UAS (25 halaman, 4 bab termasuk Kajian Pustaka, 11 tabel, 6 grafik, 14 referensi IEEE). |
 | `results/ingestion_meta.json` | Metadata rekonsiliasi dan statistik data mentah hasil ingesti. |
 | `results/modeling_results.json` | Seluruh metrik *Val*/*Test*, log *tuning*, hasil ablasi, nilai SHAP, dan rekap harian 40 hari *Test*. |
 | `results/figures/fig_01..fig_06.png` | Enam grafik resolusi tinggi hasil eksekusi Colab. |
