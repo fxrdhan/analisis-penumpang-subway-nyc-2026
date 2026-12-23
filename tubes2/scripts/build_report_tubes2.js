@@ -50,19 +50,38 @@ function fit(widths) {
 }
 
 function runs(text, base = {}) {
-  return String(text).split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|§[^§]+§)/).filter(Boolean).map((part) => {
+  return String(text).split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|§[^§]+§|https?:\/\/[^\s)]+|doi:\s*10\.\d{4,9}\/[^\s,]+[^\s.,)])/).filter(Boolean).flatMap((part) => {
     if (part.startsWith("§") && part.endsWith("§")) {
-      return new DocxMath({ children: latexToMath(part.slice(1, -1)) });
+      return [new DocxMath({ children: latexToMath(part.slice(1, -1)) })];
     }
-    if (part.startsWith("**")) return new TextRun({ ...base, text: part.slice(2, -2), bold: true });
+    if (/^https?:\/\//.test(part)) {
+      const m = part.match(/^(.*?)([.,;:]?)$/);
+      const url = m[1], trail = m[2];
+      const link = new ExternalHyperlink({
+        link: url,
+        children: [new TextRun({ ...base, text: url, color: "0563C1", underline: {} })],
+      });
+      return trail ? [link, new TextRun({ ...base, text: trail })] : [link];
+    }
+    if (/^doi:\s*10\./.test(part)) {
+      const doi = part.replace(/^doi:\s*/, "");
+      return [
+        new TextRun({ ...base, text: "doi: " }),
+        new ExternalHyperlink({
+          link: `https://doi.org/${doi}`,
+          children: [new TextRun({ ...base, text: doi, color: "0563C1", underline: {} })],
+        }),
+      ];
+    }
+    if (part.startsWith("**")) return [new TextRun({ ...base, text: part.slice(2, -2), bold: true })];
     if (part.startsWith("`")) {
       const size = base.size ? base.size - 2 : 22;
       const code = part.slice(1, -1);
       const t = !base.size && code.length <= 24 ? code.replace(/ /g, "\u00A0") : code;
-      return new TextRun({ ...base, text: t, font: MONO, size });
+      return [new TextRun({ ...base, text: t, font: MONO, size })];
     }
-    if (part.startsWith("*") && part.length > 2) return new TextRun({ ...base, text: part.slice(1, -1), italics: true });
-    return new TextRun({ ...base, text: part });
+    if (part.startsWith("*") && part.length > 2) return [new TextRun({ ...base, text: part.slice(1, -1), italics: true })];
+    return [new TextRun({ ...base, text: part })];
   });
 }
 const plain = (text) => String(text).replace(/§[^§]+§/g, "").replace(/[*`]/g, "");
@@ -242,19 +261,19 @@ const SHAP_B = R.shap_lgbm_B_mean_abs;
 const ACCESSED = "23 Desember 2026";
 const SOURCES = {
   dataset: `Metropolitan Transportation Authority, “MTA Subway Hourly Ridership: Beginning 2025,” *data.ny.gov*. Diakses: ${ACCESSED}. [Daring]. Tersedia: https://data.ny.gov/d/5wq4-mkjj`,
-  overview: `Metropolitan Transportation Authority, “MTA Subway Hourly Ridership Overview,” lampiran *dataset* pada *data.ny.gov*. Diakses: ${ACCESSED}. [Daring]. Tersedia: https://data.ny.gov/api/views/5wq4-mkjj/files/fecde4fe-54f3-4233-9b4f-b9ff58d0402e?download=true&filename=MTA_SubwayHourlyRidership_Overview.pdf`,
-  dictionary: `Metropolitan Transportation Authority, “MTA Subway Hourly Ridership Data Dictionary,” lampiran *dataset* pada *data.ny.gov*. Diakses: ${ACCESSED}. [Daring]. Tersedia: https://data.ny.gov/api/views/5wq4-mkjj/files/3ad6ff48-c4f3-474c-8c5d-2a51173bd554?download=true&filename=MTA_SubwayHourlyRidership_DataDictionary.pdf`,
+  overview: `Metropolitan Transportation Authority, “MTA Subway Hourly Ridership Overview,” *data.ny.gov*. Diakses: ${ACCESSED}. [Daring]. Tersedia: https://data.ny.gov/api/views/5wq4-mkjj/files/fecde4fe-54f3-4233-9b4f-b9ff58d0402e?download=true&filename=MTA_SubwayHourlyRidership_Overview.pdf`,
+  dictionary: `Metropolitan Transportation Authority, “MTA Subway Hourly Ridership Data Dictionary,” *data.ny.gov*. Diakses: ${ACCESSED}. [Daring]. Tersedia: https://data.ny.gov/api/views/5wq4-mkjj/files/3ad6ff48-c4f5-474c-8c5d-2a51173bd554?download=true&filename=MTA_SubwayHourlyRidership_DataDictionary.pdf`,
   soql: `Tyler Technologies, “SoQL Function and Keyword Listing,” *Socrata Developer Portal*. Diakses: ${ACCESSED}. [Daring]. Tersedia: https://dev.socrata.com/docs/functions/`,
   headers: `Tyler Technologies, “Response Codes & Headers,” *Socrata Developer Portal*. Diakses: ${ACCESSED}. [Daring]. Tersedia: https://dev.socrata.com/docs/response-codes`,
   opm: `U.S. Office of Personnel Management, “Federal Holidays,” *OPM.gov*. Diakses: ${ACCESSED}. [Daring]. Tersedia: https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/`,
-  hyndman: `R. J. Hyndman dan G. Athanasopoulos, *Forecasting: Principles and Practice*, ed. ke-3. Melbourne: OTexts, 2021. [Daring]. Tersedia: https://otexts.com/fpp3/`,
-  ridge: `A. E. Hoerl dan R. W. Kennard, “Ridge Regression: Biased Estimation for Nonorthogonal Problems,” *Technometrics*, vol. 12, no. 1, hlm. 55—67, 1970.`,
-  sklearn: `F. Pedregosa dkk., “Scikit-learn: Machine Learning in Python,” *Journal of Machine Learning Research*, vol. 12, hlm. 2825—2830, 2011.`,
-  lgbm: `G. Ke dkk., “LightGBM: A Highly Efficient Gradient Boosting Decision Tree,” dalam *Advances in Neural Information Processing Systems (NeurIPS)*, vol. 30, 2017.`,
-  xgb: `T. Chen dan C. Guestrin, “XGBoost: A Scalable Tree Boosting System,” dalam *Proceedings of the 22nd ACM SIGKDD International Conference on Knowledge Discovery and Data Mining*, hlm. 785—794, 2016.`,
-  emb: `C. Guo dan F. Berkhahn, “Entity Embeddings of Categorical Variables,” *arXiv:1604.06737*, 2016.`,
-  grinsztajn: `L. Grinsztajn, E. Oyallon, dan G. Varoquaux, “Why Do Tree-Based Models Still Outperform Deep Learning on Typical Tabular Data?,” dalam *Advances in Neural Information Processing Systems (NeurIPS)*, vol. 35, 2022.`,
-  treeshap: `S. M. Lundberg dkk., “From Local Explanations to Global Understanding with Explainable AI for Trees,” *Nature Machine Intelligence*, vol. 2, no. 1, hlm. 56—67, 2020.`,
+  hyndman: `R. J. Hyndman dan G. Athanasopoulos, *Forecasting: Principles and Practice*, ed. ke-3. Melbourne, Australia: OTexts, 2021. [Daring]. Tersedia: https://otexts.com/fpp3/`,
+  ridge: `A. E. Hoerl dan R. W. Kennard, “Ridge Regression: Biased Estimation for Nonorthogonal Problems,” *Technometrics*, vol. 12, no. 1, hlm. 55—67, Feb. 1970, doi: 10.1080/00401706.1970.10488634.`,
+  sklearn: `F. Pedregosa dkk., “Scikit-learn: Machine Learning in Python,” *Journal of Machine Learning Research*, vol. 12, hlm. 2825—2830, Okt. 2011.`,
+  lgbm: `G. Ke dkk., “LightGBM: A Highly Efficient Gradient Boosting Decision Tree,” dalam *Advances in Neural Information Processing Systems*, vol. 30, Long Beach, CA, USA, Des. 2017, hlm. 3149—3157.`,
+  xgb: `T. Chen dan C. Guestrin, “XGBoost: A Scalable Tree Boosting System,” dalam *Proceedings of the 22nd ACM SIGKDD International Conference on Knowledge Discovery and Data Mining*, San Francisco, CA, USA, Agu. 2016, hlm. 785—794, doi: 10.1145/2939672.2939785.`,
+  emb: `C. Guo dan F. Berkhahn, “Entity Embeddings of Categorical Variables,” Apr. 2016, arXiv:1604.06737, doi: 10.48550/arXiv.1604.06737.`,
+  grinsztajn: `L. Grinsztajn, E. Oyallon, dan G. Varoquaux, “Why Do Tree-Based Models Still Outperform Deep Learning on Typical Tabular Data?” dalam *Advances in Neural Information Processing Systems*, vol. 35, New Orleans, LA, USA, Nov.—Des. 2022, hlm. 507—520.`,
+  treeshap: `S. M. Lundberg dkk., “From Local Explanations to Global Understanding with Explainable AI for Trees,” *Nature Machine Intelligence*, vol. 2, no. 1, hlm. 56—67, Jan. 2020, doi: 10.1038/s42256-019-0138-9.`,
 };
 const cited = [];
 const cite = (...keys) => keys.map((k) => {
@@ -564,9 +583,9 @@ const content = [
 ];
 
 const reference = (no, text) => new Paragraph({
-  children: [new TextRun({ text: `[${no}]`, size: 22 }), new TextRun({ children: [new Tab()], size: 22 }), ...runs(text, { size: 22 })],
+  children: [new TextRun({ text: `[${no}]` }), new TextRun({ children: [new Tab()] }), ...runs(text)],
   alignment: AlignmentType.LEFT, tabStops: [{ type: TabStopType.LEFT, position: 567 }],
-  indent: { left: 567, hanging: 567 }, spacing: { after: 55, line: 245 },
+  indent: { left: 567, hanging: 567 }, spacing: { after: 100, line: 276 },
 });
 const uncited = Object.keys(SOURCES).filter((k) => !cited.includes(k));
 if (uncited.length) throw new Error(`sources never cited: ${uncited.join(", ")}`);
