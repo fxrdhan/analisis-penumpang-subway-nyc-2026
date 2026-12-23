@@ -7,7 +7,7 @@ const path = require("path");
 const {
   Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, ImageRun,
   AlignmentType, HeadingLevel, WidthType, BorderStyle, ShadingType, LevelFormat, Footer, PageNumber,
-  NumberFormat, TabStopType, LeaderType, Tab, SectionType, VerticalAlign, Bookmark, InternalHyperlink, ExternalHyperlink,
+  NumberFormat, TabStopType, LeaderType, Tab, SectionType, VerticalAlign, Bookmark, InternalHyperlink, ExternalHyperlink, UnderlineType,
 } = require("docx");
 const { Math: DocxMath, latexToMath } = require("docx/math");
 
@@ -59,7 +59,7 @@ function runs(text, base = {}) {
       const url = m[1], trail = m[2];
       const link = new ExternalHyperlink({
         link: url,
-        children: [new TextRun({ ...base, text: url, color: "0563C1", underline: {} })],
+        children: [new TextRun({ ...base, text: url, color: "000000", underline: { type: UnderlineType.NONE } })],
       });
       return trail ? [link, new TextRun({ ...base, text: trail })] : [link];
     }
@@ -69,7 +69,7 @@ function runs(text, base = {}) {
         new TextRun({ ...base, text: "doi: " }),
         new ExternalHyperlink({
           link: `https://doi.org/${doi}`,
-          children: [new TextRun({ ...base, text: doi, color: "0563C1", underline: {} })],
+          children: [new TextRun({ ...base, text: doi, color: "000000", underline: { type: UnderlineType.NONE } })],
         }),
       ];
     }
@@ -239,7 +239,7 @@ const colabLink = () => [
     alignment: AlignmentType.CENTER, spacing: { after: 200 },
     children: [new ExternalHyperlink({
       link: COLAB_URL,
-      children: [new TextRun({ text: COLAB_URL, font: FONT, size: 20, color: "0563C1", underline: {} })],
+      children: [new TextRun({ text: COLAB_URL, font: FONT, size: 20, color: "000000", underline: { type: UnderlineType.NONE } })],
     })],
   }),
 ];
@@ -672,6 +672,9 @@ const doc = new Document({
   title: "Pemodelan Prediktif Penumpang Subway New York City per Jam, Tahun 2026",
   styles: {
     default: { document: { run: { font: FONT, size: 24 } } },
+    characterStyles: [
+      { id: "Hyperlink", name: "Hyperlink", run: { color: "000000", underline: { type: UnderlineType.NONE } } },
+    ],
     paragraphStyles: [
       {
         id: "Heading1", name: "Heading 1", basedOn: "Normal", next: "Normal", quickFormat: true,
